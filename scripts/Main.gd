@@ -136,7 +136,7 @@ func _process(delta: float) -> void:
 		var fps := Engine.get_frames_per_second()
 		var ms := 1000.0 / maxf(1.0, float(fps))
 		_fps_label.text = "%d FPS · %.1f ms" % [fps, ms]
-	_fps_label.visible = bool(SaveManager.get_setting("show_fps", true))
+	_fps_label.visible = bool(SettingsManager.get_val("show_fps", true))
 
 	if _toast_timer > 0.0:
 		_toast_timer -= delta

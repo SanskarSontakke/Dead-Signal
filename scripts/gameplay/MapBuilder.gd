@@ -14,7 +14,7 @@ static func add_solid_box(parent: Node3D, sz: Vector3, pos: Vector3, mat: Materi
 		return mi
 
 	var sb := StaticBody3D.new()
-	sb.collision_layer = 1 # World
+	sb.collision_layer = 1
 	sb.collision_mask = 0
 	sb.position = pos
 	parent.add_child(sb)
@@ -66,247 +66,305 @@ static func add_lamp(parent: Node3D, pos: Vector3, col: Color, energy: float = 3
 	l.shadow_enabled = false
 	parent.add_child(l)
 
-static func build_world(root: Node3D, mode: String) -> Dictionary:
+static func add_tree(parent: Node3D, pos: Vector3, trunk_mat: Material, leaf_mat: Material) -> void:
+	WeaponModel.add_cyl(parent, 0.28, 3.2, pos + Vector3(0, 1.6, 0), trunk_mat, Vector3.ZERO)
+	WeaponModel.add_box(parent, Vector3(2.8, 2.2, 2.8), pos + Vector3(0, 3.8, 0), leaf_mat)
+	WeaponModel.add_box(parent, Vector3(1.8, 1.5, 1.8), pos + Vector3(0, 5.2, 0), leaf_mat)
+
+static func add_environment(root: Node3D, tod: String) -> void:
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+	var sun := DirectionalLight3D.new()
+	var shadow_lvl: int = int(SettingsManager.get_val("shadows", 1))
+	sun.shadow_enabled = shadow_lvl > 0
+
+	if tod == "day":
+		var sky := Sky.new()
+		var sm := ProceduralSkyMaterial.new()
+		sm.sky_top_color = Color(0.24, 0.56, 0.90)
+		sm.sky_horizon_color = Color(0.76, 0.86, 0.96)
+		sm.ground_bottom_color = Color(0.32, 0.36, 0.32)
+		sm.ground_horizon_color = Color(0.68, 0.75, 0.82)
+		sky.sky_material = sm
+		env.background_mode = Environment.BG_SKY
+		env.sky = sky
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		env.ambient_light_energy = 0.88
+		env.fog_enabled = true
+		env.fog_light_color = Color(0.74, 0.84, 0.94)
+		env.fog_density = 0.0022
+		sun.rotation_degrees = Vector3(-42, 34, 0)
+		sun.light_color = Color(1.0, 0.96, 0.88)
+		sun.light_energy = 1.45
+	elif tod == "dusk":
+		var sky_d := Sky.new()
+		var sm_d := ProceduralSkyMaterial.new()
+		sm_d.sky_top_color = Color(0.22, 0.24, 0.44)
+		sm_d.sky_horizon_color = Color(0.95, 0.56, 0.32)
+		sky_d.sky_material = sm_d
+		env.background_mode = Environment.BG_SKY
+		env.sky = sky_d
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(0.88, 0.62, 0.46)
+		env.ambient_light_energy = 0.68
+		env.fog_enabled = true
+		env.fog_light_color = Color(0.78, 0.50, 0.36)
+		env.fog_density = 0.0038
+		sun.rotation_degrees = Vector3(-18, 68, 0)
+		sun.light_color = Color(1.0, 0.66, 0.38)
+		sun.light_energy = 1.15
+	else: # night
+		env.background_mode = Environment.BG_COLOR
+		env.background_color = Color(0.08, 0.11, 0.16)
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(0.45, 0.56, 0.70)
+		env.ambient_light_energy = 0.68
+		env.fog_enabled = true
+		env.fog_light_color = Color(0.08, 0.11, 0.16)
+		env.fog_density = 0.0082
+		sun.rotation_degrees = Vector3(-52, 28, 0)
+		sun.light_color = Color(0.74, 0.84, 0.96)
+		sun.light_energy = 0.88
+
+	we.environment = env
+	root.add_child(we)
+	root.add_child(sun)
+
+static func build_world(root: Node3D, map_id: String, time_of_day: String = "day") -> Dictionary:
 	var data := {
 		"player_spawn": Vector3(0, 0, 52),
 		"puddles": [],
 		"loot_spawns": [],
 		"enemy_spawns": [],
 		"dummy_spawns": [],
-		"early_extract": Vector3(-48, 0, 48),
-		"main_extract": Vector3(38, 0, -56),
+		"early_extract": Vector3(-58, 0, 58),
+		"main_extract": Vector3(48, 0, -58),
 		"main_door": null,
 		"terminal_pos": Vector3(-38, 0, -52),
 		"terminal_screen": null,
-		"world_half": 65.0
+		"world_half": 100.0
 	}
 
-	# Environment & Atmospheric Lighting
-	var we := WorldEnvironment.new()
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.08, 0.11, 0.15) if mode != "training" else Color(0.09, 0.12, 0.15)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.45, 0.54, 0.66)
-	env.ambient_light_energy = 0.85 if mode == "training" else 0.72
-	env.fog_enabled = true
-	env.fog_light_color = env.background_color
-	env.fog_density = 0.006 if mode == "training" else 0.0085
-	we.environment = env
-	root.add_child(we)
+	var tod := time_of_day
+	if map_id == "sector04":
+		tod = "night"
+	add_environment(root, tod)
 
-	var moon := DirectionalLight3D.new()
-	moon.rotation_degrees = Vector3(-52, 28, 0)
-	moon.light_color = Color(0.76, 0.86, 0.96)
-	moon.light_energy = 1.05 if mode == "training" else 0.92
-	var shadow_lvl: int = int(SaveManager.get_setting("shadows", 1))
-	moon.shadow_enabled = shadow_lvl > 0
-	root.add_child(moon)
-
-	var puddle_mat := WeaponModel.make_mat(Color(0.11, 0.22, 0.30, 0.78), 0.7, 0.12)
+	var puddle_mat := WeaponModel.make_mat(Color(0.14, 0.30, 0.42, 0.76), 0.75, 0.10)
 	puddle_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
-	if mode == "training":
-		data["player_spawn"] = Vector3(0, 0, 22)
-		data["world_half"] = 36.0
-		var floor_mat := WeaponModel.make_mat(Color(0.18, 0.21, 0.24), 0.05, 0.86)
-		var wall_mat := WeaponModel.make_mat(Color(0.13, 0.16, 0.19), 0.1, 0.85)
-		var cover_mat := WeaponModel.make_mat(Color(0.28, 0.33, 0.36), 0.2, 0.75)
+	# ===== MAP 2: SUNLIT MILITARY TRAINING GROUND (25m-200m lanes!) =====
+	if map_id == "training":
+		data["player_spawn"] = Vector3(0, 0, 12)
+		data["world_half"] = 120.0
+		var grass := WeaponModel.make_mat(Color(0.32, 0.42, 0.24), 0.02, 0.92)
+		var lane := WeaponModel.make_mat(Color(0.28, 0.30, 0.32), 0.05, 0.86)
+		var conc := WeaponModel.make_mat(Color(0.68, 0.66, 0.62), 0.05, 0.84)
+		var yellow := WeaponModel.make_mat(Color(0.95, 0.74, 0.14), 0.05, 0.65)
+		var container_red := WeaponModel.make_mat(Color(0.68, 0.28, 0.22), 0.25, 0.68)
+		var container_olive := WeaponModel.make_mat(Color(0.30, 0.38, 0.26), 0.25, 0.68)
+		var trunk := WeaponModel.make_mat(Color(0.36, 0.24, 0.14), 0.05, 0.9)
+		var leaf := WeaponModel.make_mat(Color(0.22, 0.44, 0.20), 0.05, 0.85)
 
-		add_solid_box(root, Vector3(84, 0.4, 84), Vector3(0, -0.2, 0), floor_mat, true)
-		add_solid_box(root, Vector3(76, 5, 1.5), Vector3(0, 2.5, -36), wall_mat, true)
-		add_solid_box(root, Vector3(76, 5, 1.5), Vector3(0, 2.5, 36), wall_mat, true)
-		add_solid_box(root, Vector3(1.5, 5, 74), Vector3(-38, 2.5, 0), wall_mat, true)
-		add_solid_box(root, Vector3(1.5, 5, 74), Vector3(38, 2.5, 0), wall_mat, true)
+		add_solid_box(root, Vector3(260, 0.4, 280), Vector3(0, -0.2, -90), grass, true)
+		add_solid_box(root, Vector3(44, 0.04, 230), Vector3(0, 0.02, -95), lane, false)
 
-		# Low cover for Peek / Crouch / Prone / Jump tests
-		add_solid_box(root, Vector3(3.8, 1.1, 0.7), Vector3(-4, 0.55, 8), cover_mat, true)
-		add_solid_box(root, Vector3(3.2, 1.8, 0.7), Vector3(4, 0.9, 8), cover_mat, true)
-		add_solid_box(root, Vector3(4.2, 0.7, 0.7), Vector3(0, 0.35, 14), cover_mat, true)
+		# Recoil Control Wall (close left)
+		add_solid_box(root, Vector3(8.0, 4.5, 0.8), Vector3(-16, 2.25, -4), conc, true)
+		add_solid_box(root, Vector3(7.2, 0.16, 0.86), Vector3(-16, 2.2, -4), yellow, false)
 
-		# Overhead low beam for headroom/ceiling test
-		add_solid_box(root, Vector3(4.5, 0.4, 3.0), Vector3(-12, 1.55, 14), cover_mat, true)
+		# Distance Markers & Target Lanes: 25m, 50m, 100m, 150m, 200m
+		var dists := [25.0, 50.0, 100.0, 150.0, 200.0]
+		for d in dists:
+			var tz: float = 12.0 - float(d)
+			add_solid_box(root, Vector3(44, 0.05, 0.35), Vector3(0, 0.03, tz), yellow, false)
+			var sign_lbl := Label3D.new()
+			sign_lbl.text = "%dm" % int(d)
+			sign_lbl.font_size = 72
+			sign_lbl.modulate = Color(1.0, 0.86, 0.25)
+			sign_lbl.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+			sign_lbl.position = Vector3(-18, 2.6, tz)
+			root.add_child(sign_lbl)
+			data["dummy_spawns"].append({ "x": -6.0, "z": tz, "moving": false, "range": 0.0 })
+			data["dummy_spawns"].append({ "x": 6.0, "z": tz, "moving": d <= 100.0, "range": 6.0 })
 
-		# Visual Sound-Radius Rings (3m, 8m, 18m)
+		# Cover / Peek / Jump Practice Containers
+		add_solid_box(root, Vector3(2.8, 2.4, 6.2), Vector3(14, 1.2, 4), container_red, true)
+		add_solid_box(root, Vector3(2.8, 2.4, 6.2), Vector3(18, 1.2, -6), container_olive, true)
+		add_solid_box(root, Vector3(4.0, 1.15, 0.8), Vector3(8, 0.57, 6), conc, true)
+		# Overhead beam for headroom crouch/prone test
+		add_solid_box(root, Vector3(4.5, 0.4, 3.0), Vector3(-12, 1.45, 8), conc, true)
+
+		# Sound-radius rings (3m, 8m, 18m)
 		for entry in [
-			{ "r": 3.0, "c": Color(0.06, 0.73, 0.51, 0.45) },
-			{ "r": 8.0, "c": Color(0.13, 0.83, 0.93, 0.40) },
-			{ "r": 18.0, "c": Color(0.96, 0.65, 0.14, 0.35) }
+			{ "r": 3.0, "c": Color(0.06, 0.73, 0.51) },
+			{ "r": 8.0, "c": Color(0.13, 0.83, 0.93) },
+			{ "r": 18.0, "c": Color(0.96, 0.65, 0.14) }
 		]:
 			var ring := MeshInstance3D.new()
 			var tm := TorusMesh.new()
-			tm.inner_radius = entry["r"] - 0.08
+			tm.inner_radius = entry["r"] - 0.10
 			tm.outer_radius = entry["r"]
 			tm.rings = 32
 			tm.ring_segments = 6
 			ring.mesh = tm
 			ring.material_override = WeaponModel.make_mat(entry["c"], 0.0, 0.5, entry["c"], 0.7)
-			ring.position = Vector3(-14, 0.03, 10)
+			ring.position = Vector3(22, 0.04, 14)
 			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			root.add_child(ring)
 
-		data["puddles"].append(add_puddle(root, -14, 4, 4.5, 3.2, puddle_mat))
-		data["dummy_spawns"] = [
-			{ "x": -6.0, "z": -2.0, "moving": false, "range": 0.0 },
-			{ "x": 0.0, "z": -8.0, "moving": false, "range": 0.0 },
-			{ "x": 6.0, "z": -14.0, "moving": false, "range": 0.0 },
-			{ "x": -4.0, "z": -18.0, "moving": true, "range": 6.0 },
-			{ "x": 4.0, "z": -24.0, "moving": true, "range": 8.0 }
-		]
-		add_lamp(root, Vector3(0, 6, 8), Color(0.86, 0.92, 1.0), 3.6, 36.0)
-		add_lamp(root, Vector3(0, 6, -16), Color(0.98, 0.85, 0.55), 3.6, 36.0)
+		data["puddles"].append(add_puddle(root, 22, 10, 4.0, 3.0, puddle_mat))
+		for tp in [Vector3(-32, 0, -20), Vector3(-36, 0, -68), Vector3(34, 0, -34), Vector3(38, 0, -90), Vector3(-38, 0, -140), Vector3(36, 0, -150)]:
+			add_tree(root, tp, trunk, leaf)
 		return data
 
-	# ===== SECTOR 04 TEST BLOCK (~140m x 140m) =====
+	# ===== MAP 1: QUARANTINE OUTSKIRTS (SUNLIT DAYTIME COMPOUND 220x220m) =====
+	if map_id == "outskirts":
+		data["player_spawn"] = Vector3(0, 0, 72)
+		data["early_extract"] = Vector3(-68, 0, 62)
+		data["main_extract"] = Vector3(62, 0, -72)
+		data["terminal_pos"] = Vector3(0, 0, -4)
+		data["world_half"] = 104.0
+
+		var grass := WeaponModel.make_mat(Color(0.36, 0.43, 0.25), 0.02, 0.92)
+		var road := WeaponModel.make_mat(Color(0.22, 0.24, 0.26), 0.05, 0.88)
+		var stripe := WeaponModel.make_mat(Color(0.95, 0.76, 0.16), 0.05, 0.72)
+		var wall_beige := WeaponModel.make_mat(Color(0.76, 0.70, 0.58), 0.05, 0.82)
+		var roof_slate := WeaponModel.make_mat(Color(0.32, 0.36, 0.40), 0.15, 0.76)
+		var cont_terra := WeaponModel.make_mat(Color(0.72, 0.31, 0.22), 0.25, 0.68)
+		var cont_olive := WeaponModel.make_mat(Color(0.32, 0.42, 0.28), 0.25, 0.68)
+		var sandbag := WeaponModel.make_mat(Color(0.68, 0.60, 0.42), 0.05, 0.92)
+		var trunk := WeaponModel.make_mat(Color(0.36, 0.24, 0.14), 0.05, 0.9)
+		var leaf := WeaponModel.make_mat(Color(0.24, 0.46, 0.22), 0.05, 0.85)
+
+		add_solid_box(root, Vector3(230, 0.4, 230), Vector3(0, -0.2, 0), grass, true)
+		# Main intersecting asphalt roads
+		add_solid_box(root, Vector3(14, 0.04, 200), Vector3(0, 0.02, 0), road, false)
+		add_solid_box(root, Vector3(200, 0.04, 14), Vector3(0, 0.02, 0), road, false)
+		for sz in [-60, -30, 30, 60]:
+			add_solid_box(root, Vector3(0.3, 0.05, 10), Vector3(0, 0.03, sz), stripe, false)
+
+		# Perimeter fence
+		add_solid_box(root, Vector3(212, 4, 2), Vector3(0, 2, -106), roof_slate, true)
+		add_solid_box(root, Vector3(212, 4, 2), Vector3(0, 2, 106), roof_slate, true)
+		add_solid_box(root, Vector3(2, 4, 212), Vector3(-106, 2, 0), roof_slate, true)
+		add_solid_box(root, Vector3(2, 4, 212), Vector3(106, 2, 0), roof_slate, true)
+
+		# Central plaza terminal & sandbag cover
+		add_solid_box(root, Vector3(1.4, 1.8, 1.0), Vector3(0, 0.9, -4), roof_slate, true)
+		data["terminal_screen"] = add_solid_box(root, Vector3(1.1, 0.65, 0.08), Vector3(0, 1.45, -3.45), stripe, false)
+		add_solid_box(root, Vector3(6.0, 1.15, 1.2), Vector3(-10, 0.57, 14), sandbag, true)
+		add_solid_box(root, Vector3(6.0, 1.15, 1.2), Vector3(10, 0.57, -14), sandbag, true)
+
+		# Shipping container alleys (great for CQC & peeking!)
+		for cpos in [
+			{ "p": Vector3(-28, 1.3, 28), "s": Vector3(2.8, 2.6, 8.2), "m": cont_terra },
+			{ "p": Vector3(-22, 1.3, 18), "s": Vector3(8.2, 2.6, 2.8), "m": cont_olive },
+			{ "p": Vector3(28, 1.3, 30), "s": Vector3(2.8, 2.6, 8.2), "m": cont_olive },
+			{ "p": Vector3(24, 1.3, -26), "s": Vector3(8.2, 2.6, 2.8), "m": cont_terra },
+			{ "p": Vector3(-32, 1.3, -30), "s": Vector3(2.8, 2.6, 8.2), "m": cont_terra }
+		]:
+			add_solid_box(root, cpos["s"], cpos["p"], cpos["m"], true)
+
+		# Compound buildings
+		for b in [
+			{ "p": Vector3(-48, 3.0, -48), "s": Vector3(18, 6, 14) },
+			{ "p": Vector3(48, 3.0, -44), "s": Vector3(16, 6, 16) },
+			{ "p": Vector3(-52, 2.4, 34), "s": Vector3(14, 4.8, 12) },
+			{ "p": Vector3(50, 2.4, 38), "s": Vector3(14, 4.8, 12) }
+		]:
+			add_solid_box(root, b["s"], b["p"], wall_beige, true)
+			add_solid_box(root, Vector3(b["s"].x + 0.8, 0.5, b["s"].z + 0.8), b["p"] + Vector3(0, b["s"].y * 0.5 + 0.25, 0), roof_slate, false)
+
+		# Elevated sniper watchtower (East)
+		add_solid_box(root, Vector3(5.5, 0.4, 5.5), Vector3(18, 5.2, -56), roof_slate, true)
+		for lx in [-2.3, 2.3]:
+			for lz in [-2.3, 2.3]:
+				add_solid_box(root, Vector3(0.4, 5.2, 0.4), Vector3(18 + lx, 2.6, -56 + lz), trunk, true)
+
+		# Trees
+		for tp in [
+			Vector3(-18, 0, 56), Vector3(22, 0, 58), Vector3(-74, 0, 12), Vector3(76, 0, 14),
+			Vector3(-72, 0, -68), Vector3(78, 0, -18), Vector3(-16, 0, -76), Vector3(38, 0, -78)
+		]:
+			add_tree(root, tp, trunk, leaf)
+
+		# Extraction beacons
+		var e_mat := WeaponModel.make_mat(Color(0.13, 0.83, 0.93, 0.55), 0.0, 0.3, Color(0.13, 0.83, 0.93), 1.2)
+		e_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var eb := WeaponModel.add_cyl(root, 4.2, 0.1, Vector3(-68, 0.06, 62), e_mat, Vector3.ZERO)
+		eb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+		var m_mat := WeaponModel.make_mat(Color(0.96, 0.65, 0.14, 0.55), 0.0, 0.3, Color(0.96, 0.65, 0.14), 1.2)
+		m_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var mb := WeaponModel.add_cyl(root, 4.8, 0.1, Vector3(62, 0.06, -72), m_mat, Vector3.ZERO)
+		mb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		data["main_door"] = add_solid_box(root, Vector3(9.0, 5.0, 1.2), Vector3(62, 2.5, -78), cont_terra, true)
+
+		data["puddles"].append(add_puddle(root, -4, 38, 4.8, 3.2, puddle_mat))
+		data["puddles"].append(add_puddle(root, 6, -24, 4.6, 3.0, puddle_mat))
+
+		data["loot_spawns"] = [
+			{ "x": -22.0, "z": 24.0, "relic": false, "log": "log_01" },
+			{ "x": 28.0, "z": 20.0, "relic": false, "log": "" },
+			{ "x": -40.0, "z": -36.0, "relic": true, "log": "log_02" },
+			{ "x": 38.0, "z": -34.0, "relic": true, "log": "log_03" },
+			{ "x": 0.0, "z": -48.0, "relic": true, "log": "log_04" }
+		]
+		data["enemy_spawns"] = [
+			{ "type": "echo_stalker", "x": -18.0, "z": 10.0, "pts": [Vector3(-20, 0, 12), Vector3(14, 0, 12)] },
+			{ "type": "echo_stalker", "x": 20.0, "z": -16.0, "pts": [Vector3(24, 0, -18), Vector3(-16, 0, -18)] },
+			{ "type": "tunnel_lurker", "x": -34.0, "z": 24.0, "pts": [Vector3(-34, 0, 24), Vector3(-20, 0, 10)] },
+			{ "type": "patrol_drone", "x": 0.0, "z": -28.0, "pts": [Vector3(-28, 0, -28), Vector3(28, 0, -28), Vector3(28, 0, -54), Vector3(-28, 0, -54)] },
+			{ "type": "patrol_drone", "x": -44.0, "z": -60.0, "pts": [Vector3(-44, 0, -60), Vector3(-12, 0, -60)] },
+			{ "type": "echo_stalker", "x": 42.0, "z": -58.0, "pts": [Vector3(34, 0, -58), Vector3(58, 0, -40)] }
+		]
+		return data
+
+	# ===== MAP 3: SECTOR 04 METRO & LAB (NIGHT STEALTH HORROR) =====
+	data["player_spawn"] = Vector3(0, 0, 52)
+	data["early_extract"] = Vector3(-48, 0, 48)
+	data["main_extract"] = Vector3(38, 0, -56)
+	data["terminal_pos"] = Vector3(-38, 0, -52)
+	data["world_half"] = 65.0
+
 	var asphalt := WeaponModel.make_mat(Color(0.18, 0.21, 0.24), 0.05, 0.88)
 	var metro_floor := WeaponModel.make_mat(Color(0.11, 0.13, 0.16), 0.1, 0.82)
-	var vault_floor := WeaponModel.make_mat(Color(0.28, 0.33, 0.36), 0.2, 0.65)
-	var holdout_floor := WeaponModel.make_mat(Color(0.19, 0.17, 0.16), 0.1, 0.85)
 	var wall_dark := WeaponModel.make_mat(Color(0.12, 0.15, 0.18), 0.1, 0.86)
-	var wall_metro := WeaponModel.make_mat(Color(0.16, 0.19, 0.22), 0.1, 0.84)
 	var cover_mat := WeaponModel.make_mat(Color(0.32, 0.37, 0.42), 0.25, 0.72)
+	var strip_amber := WeaponModel.make_mat(Color(0.96, 0.65, 0.14), 0.0, 0.3, Color(0.96, 0.65, 0.14), 1.0)
+	var strip_red := WeaponModel.make_mat(Color(0.90, 0.20, 0.20), 0.0, 0.3, Color(0.90, 0.20, 0.20), 0.85)
 
-	# Solid ground plane
 	add_solid_box(root, Vector3(144, 0.4, 144), Vector3(0, -0.2, 0), asphalt, true)
 	add_solid_box(root, Vector3(128, 0.02, 34), Vector3(0, 0.01, 0), metro_floor, false)
-	add_solid_box(root, Vector3(60, 0.02, 48), Vector3(-34, 0.012, -38), vault_floor, false)
-	add_solid_box(root, Vector3(60, 0.02, 48), Vector3(34, 0.012, -38), holdout_floor, false)
-
-	# Outer perimeter walls
 	add_solid_box(root, Vector3(136, 7, 2), Vector3(0, 3.5, -66), wall_dark, true)
 	add_solid_box(root, Vector3(136, 7, 2), Vector3(0, 3.5, 66), wall_dark, true)
 	add_solid_box(root, Vector3(2, 7, 134), Vector3(-66, 3.5, 0), wall_dark, true)
 	add_solid_box(root, Vector3(2, 7, 134), Vector3(66, 3.5, 0), wall_dark, true)
 
-	# Zone A: Stalled cars for FPP/TPP Peek testing
-	for car in [
-		{ "pos": Vector3(-12, 0.72, 42), "sz": Vector3(2.3, 1.44, 4.8), "c": Color(0.26, 0.34, 0.42) },
-		{ "pos": Vector3(10, 0.72, 36), "sz": Vector3(4.8, 1.44, 2.3), "c": Color(0.38, 0.26, 0.24) },
-		{ "pos": Vector3(-24, 0.72, 30), "sz": Vector3(2.4, 1.44, 5.0), "c": Color(0.30, 0.34, 0.28) },
-		{ "pos": Vector3(26, 0.72, 44), "sz": Vector3(2.3, 1.44, 4.6), "c": Color(0.29, 0.32, 0.36) },
-		{ "pos": Vector3(0, 0.72, 26), "sz": Vector3(4.6, 1.44, 2.2), "c": Color(0.24, 0.28, 0.32) }
-	]:
-		var cmat := WeaponModel.make_mat(car["c"], 0.35, 0.6)
-		add_solid_box(root, car["sz"], car["pos"], cmat, true)
-		var cabin_sz := Vector3(car["sz"].x * 0.72, 0.55, car["sz"].z * 0.58)
-		add_solid_box(root, cabin_sz, car["pos"] + Vector3(0, 0.96, 0), wall_dark, false)
-
-	# Puddles (1.4x noise multiplier)
-	data["puddles"].append(add_puddle(root, -4, 46, 5.2, 3.4, puddle_mat))
-	data["puddles"].append(add_puddle(root, 14, 48, 4.6, 3.0, puddle_mat))
-	data["puddles"].append(add_puddle(root, -18, 36, 4.0, 3.0, puddle_mat))
-	data["puddles"].append(add_puddle(root, 2, 12, 5.8, 2.8, puddle_mat))
-
-	# Early Extraction Gate (Zone A West)
-	var early_beacon := MeshInstance3D.new()
-	var ec := CylinderMesh.new()
-	ec.top_radius = 3.8
-	ec.bottom_radius = 3.8
-	ec.height = 0.08
-	early_beacon.mesh = ec
-	var e_mat := WeaponModel.make_mat(Color(0.13, 0.83, 0.93, 0.45), 0.0, 0.3, Color(0.13, 0.83, 0.93), 1.2)
-	e_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	early_beacon.material_override = e_mat
-	early_beacon.position = Vector3(-48, 0.05, 48)
-	root.add_child(early_beacon)
-	add_lamp(root, Vector3(-48, 4.5, 48), Color(0.13, 0.83, 0.93), 3.0, 22.0)
-
-	# Zone A moonlight street lamps
-	add_lamp(root, Vector3(0, 6.2, 50), Color(0.84, 0.92, 1.0), 4.2, 34.0)
-	add_lamp(root, Vector3(18, 5.8, 32), Color(0.96, 0.65, 0.14), 3.2, 26.0)
-	add_lamp(root, Vector3(-24, 5.8, 24), Color(0.82, 0.88, 0.94), 2.8, 24.0)
-
-	# Zone B: Metro Concourse walls & MultiMeshInstance3D pillars (low draw calls!)
-	add_solid_box(root, Vector3(42, 5.2, 1.5), Vector3(-44, 2.6, 17), wall_metro, true)
-	add_solid_box(root, Vector3(26, 5.2, 1.5), Vector3(0, 2.6, 17), wall_metro, true)
-	add_solid_box(root, Vector3(42, 5.2, 1.5), Vector3(44, 2.6, 17), wall_metro, true)
-
-	var pillar_xs := [-36.0, -18.0, 0.0, 18.0, 36.0]
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.instance_count = pillar_xs.size()
-	var pm := BoxMesh.new()
-	pm.size = Vector3(2.6, 5.2, 2.6)
-	mm.mesh = pm
-	for i in range(pillar_xs.size()):
-		mm.set_instance_transform(i, Transform3D(Basis(), Vector3(pillar_xs[i], 2.6, 2.0)))
-		var col_body := StaticBody3D.new()
-		col_body.collision_layer = 1
-		col_body.collision_mask = 0
-		col_body.position = Vector3(pillar_xs[i], 2.6, 2.0)
-		var cs := CollisionShape3D.new()
-		var bs := BoxShape3D.new()
-		bs.size = Vector3(2.6, 5.2, 2.6)
-		cs.shape = bs
-		col_body.add_child(cs)
-		root.add_child(col_body)
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	mmi.material_override = cover_mat
-	root.add_child(mmi)
-
-	# Emissive floor guide strips inside dark Zone B
-	var strip_amber := WeaponModel.make_mat(Color(0.96, 0.65, 0.14), 0.0, 0.3, Color(0.96, 0.65, 0.14), 1.0)
-	var strip_red := WeaponModel.make_mat(Color(0.90, 0.20, 0.20), 0.0, 0.3, Color(0.90, 0.20, 0.20), 0.85)
+	for px in [-36.0, -18.0, 0.0, 18.0, 36.0]:
+		add_solid_box(root, Vector3(2.6, 5.2, 2.6), Vector3(px, 2.6, 2.0), cover_mat, true)
 	add_solid_box(root, Vector3(0.16, 0.02, 14), Vector3(-18, 0.03, 10), strip_amber, false)
 	add_solid_box(root, Vector3(0.16, 0.02, 14), Vector3(18, 0.03, 10), strip_amber, false)
 	add_solid_box(root, Vector3(30, 0.02, 0.14), Vector3(0, 0.03, -6), strip_red, false)
+	add_lamp(root, Vector3(0, 6.2, 50), Color(0.84, 0.92, 1.0), 4.0, 34.0)
+	add_lamp(root, Vector3(-16, 4.6, 2), Color(0.90, 0.18, 0.18), 2.2, 18.0)
+	add_lamp(root, Vector3(16, 4.6, 2), Color(0.90, 0.18, 0.18), 2.2, 18.0)
 
-	add_lamp(root, Vector3(-16, 4.6, 2), Color(0.90, 0.18, 0.18), 2.0, 18.0)
-	add_lamp(root, Vector3(16, 4.6, 2), Color(0.90, 0.18, 0.18), 2.0, 18.0)
-
-	# North wing divider walls
-	add_solid_box(root, Vector3(28, 5.6, 1.5), Vector3(-50, 2.8, -16), wall_metro, true)
-	add_solid_box(root, Vector3(36, 5.6, 1.5), Vector3(0, 2.8, -16), wall_metro, true)
-	add_solid_box(root, Vector3(28, 5.6, 1.5), Vector3(50, 2.8, -16), wall_metro, true)
-	add_solid_box(root, Vector3(1.8, 6.0, 20), Vector3(0, 3.0, -34), wall_metro, true)
-	add_solid_box(root, Vector3(1.8, 6.0, 14), Vector3(0, 3.0, -58), wall_metro, true)
-
-	# Zone C: Vault props + Hackable Terminal
-	add_solid_box(root, Vector3(4.5, 2.4, 4.5), Vector3(-30, 1.2, -36), cover_mat, true)
-	add_solid_box(root, Vector3(3.5, 2.4, 6.5), Vector3(-48, 1.2, -30), cover_mat, true)
 	add_solid_box(root, Vector3(1.4, 1.8, 1.0), Vector3(-38, 0.9, -52), wall_dark, true)
-	var term_screen := add_solid_box(root, Vector3(1.1, 0.65, 0.08), Vector3(-38, 1.45, -51.45), strip_amber, false)
-	data["terminal_screen"] = term_screen
-	add_lamp(root, Vector3(-36, 5.2, -36), Color(0.88, 0.92, 0.96), 3.4, 30.0)
-
-	# Zone D: Blast Door Holdout & Main Extract
-	add_solid_box(root, Vector3(6.5, 1.3, 1.2), Vector3(26, 0.65, -34), cover_mat, true)
-	add_solid_box(root, Vector3(5.5, 1.3, 1.2), Vector3(44, 0.65, -36), cover_mat, true)
-	var door_mat := WeaponModel.make_mat(Color(0.72, 0.16, 0.16), 0.35, 0.55, Color(0.45, 0.08, 0.08), 0.5)
-	data["main_door"] = add_solid_box(root, Vector3(9.5, 5.2, 1.2), Vector3(38, 2.6, -59.5), door_mat, true)
-	var main_beacon := MeshInstance3D.new()
-	var mc := CylinderMesh.new()
-	mc.top_radius = 4.5
-	mc.bottom_radius = 4.5
-	mc.height = 0.08
-	main_beacon.mesh = mc
-	var m_mat := WeaponModel.make_mat(Color(0.94, 0.27, 0.27, 0.42), 0.0, 0.3, Color(0.94, 0.27, 0.27), 1.0)
-	m_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	main_beacon.material_override = m_mat
-	main_beacon.position = Vector3(38, 0.05, -56)
-	root.add_child(main_beacon)
-	add_lamp(root, Vector3(38, 5.4, -54), Color(0.94, 0.27, 0.27), 3.2, 26.0)
+	data["terminal_screen"] = add_solid_box(root, Vector3(1.1, 0.65, 0.08), Vector3(-38, 1.45, -51.45), strip_amber, false)
+	data["main_door"] = add_solid_box(root, Vector3(9.5, 5.2, 1.2), Vector3(38, 2.6, -59.5), strip_red, true)
+	data["puddles"].append(add_puddle(root, -4, 46, 5.2, 3.4, puddle_mat))
 
 	data["loot_spawns"] = [
-		{ "x": -16.0, "z": 46.0, "relic": false, "log": "" },
-		{ "x": 18.0, "z": 40.0, "relic": false, "log": "log_01" },
+		{ "x": -16.0, "z": 46.0, "relic": false, "log": "log_01" },
 		{ "x": -24.0, "z": 4.0, "relic": false, "log": "log_02" },
-		{ "x": 22.0, "z": -2.0, "relic": false, "log": "" },
-		{ "x": 2.0, "z": -10.0, "relic": true, "log": "" },
 		{ "x": -46.0, "z": -48.0, "relic": true, "log": "log_03" },
-		{ "x": -22.0, "z": -44.0, "relic": true, "log": "" },
-		{ "x": 46.0, "z": -28.0, "relic": false, "log": "log_04" },
-		{ "x": 24.0, "z": -50.0, "relic": true, "log": "" }
+		{ "x": 46.0, "z": -28.0, "relic": false, "log": "log_04" }
 	]
-
 	data["enemy_spawns"] = [
-		{ "type": "echo_stalker", "x": -10.0, "z": 6.0, "pts": [Vector3(-12, 0, 8), Vector3(12, 0, 8), Vector3(8, 0, -8)] },
-		{ "type": "echo_stalker", "x": 16.0, "z": -4.0, "pts": [Vector3(18, 0, 6), Vector3(10, 0, -10)] },
+		{ "type": "echo_stalker", "x": -10.0, "z": 6.0, "pts": [Vector3(-12, 0, 8), Vector3(12, 0, 8)] },
 		{ "type": "tunnel_lurker", "x": -33.0, "z": -2.0, "pts": [Vector3(-33, 0, -2), Vector3(-33, 0, 10)] },
-		{ "type": "tunnel_lurker", "x": 32.0, "z": -4.0, "pts": [Vector3(32, 0, -4), Vector3(32, 0, 8)] },
-		{ "type": "patrol_drone", "x": -24.0, "z": -28.0, "pts": [Vector3(-20, 0, -26), Vector3(-42, 0, -26), Vector3(-42, 0, -44), Vector3(-20, 0, -44)] },
-		{ "type": "patrol_drone", "x": -46.0, "z": -46.0, "pts": [Vector3(-46, 0, -48), Vector3(-20, 0, -48), Vector3(-20, 0, -32)] },
-		{ "type": "echo_stalker", "x": 34.0, "z": -28.0, "pts": [Vector3(24, 0, -26), Vector3(48, 0, -26), Vector3(48, 0, -42)] }
+		{ "type": "patrol_drone", "x": -24.0, "z": -28.0, "pts": [Vector3(-20, 0, -26), Vector3(-42, 0, -26), Vector3(-42, 0, -44)] }
 	]
 	return data

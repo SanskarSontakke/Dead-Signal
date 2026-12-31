@@ -2,6 +2,7 @@ class_name MatchWorld
 extends Node3D
 
 var player: PlayerController
+var ballistics: BallisticsManager
 var map_data: Dictionary = {}
 var enemies: Array[Dictionary] = []
 var loot_crates: Array[Dictionary] = []
@@ -23,20 +24,33 @@ var hud_accum := 0.0
 var hit_marker_callback: Callable
 
 func start_match(mode: String) -> void:
-	map_data = MapBuilder.build_world(self, mode)
+	var target_map := GameState.map_id
+	if mode == "training":
+		target_map = "training"
+	elif mode == "story":
+		target_map = "sector04"
+	elif target_map == "training":
+		target_map = "outskirts"
+
+	map_data = MapBuilder.build_world(self, target_map, GameState.time_of_day)
 	PoolManager.bind_world(self)
+
+	ballistics = BallisticsManager.new()
+	add_child(ballistics)
+	ballistics.hit_entity.connect(_on_ballistic_hit)
 
 	player = PlayerController.new()
 	player.name = "Player"
 	add_child(player)
-	player.setup(map_data["player_spawn"], map_data["puddles"], mode == "training")
-	player.fired_shot.connect(_on_player_fired)
+	player.setup(map_data["player_spawn"], map_data["puddles"], mode == "training", target_map == "sector04" or GameState.time_of_day == "night")
+	player.shot_spawned.connect(func(o: Vector3, d: Vector3, wd: Dictionary, sup: bool) -> void:
+		ballistics.spawn_round(o, d, wd, sup)
+	)
 	player.noise_emitted.connect(_on_noise)
 	player.interact_requested.connect(_on_interact)
 	player.throwable_requested.connect(_on_throw)
 	player.skill_requested.connect(_on_skill)
 
-	# Spawn loot crates
 	for ls in map_data["loot_spawns"]:
 		var crate := Node3D.new()
 		crate.position = Vector3(ls["x"], 0, ls["z"])
@@ -46,7 +60,6 @@ func start_match(mode: String) -> void:
 		add_child(crate)
 		loot_crates.append({ "x": ls["x"], "z": ls["z"], "relic": ls["relic"], "log": ls["log"], "opened": false, "node": crate })
 
-	# Spawn training dummies
 	for ds in map_data["dummy_spawns"]:
 		var d := Node3D.new()
 		d.position = Vector3(ds["x"], 0, ds["z"])
@@ -56,12 +69,13 @@ func start_match(mode: String) -> void:
 		add_child(d)
 		dummies.append({ "base_x": ds["x"], "x": ds["x"], "z": ds["z"], "moving": ds["moving"], "range": ds["range"], "phase": randf() * TAU, "node": d })
 
-	# Spawn AI enemies with dynamic squad scaling
 	if mode != "training":
 		var n := clampi(NetworkManager.squad.size(), 1, 6)
 		var hp_mult := (1.0 + 0.55 * float(n - 1)) * (1.35 if GameState.difficulty == "hardcore" else 1.0)
 		for sp in map_data["enemy_spawns"]:
 			_spawn_enemy(sp["type"], Vector3(sp["x"], 0, sp["z"]), sp["pts"], hp_mult)
+
+	ballistics.bind_targets(enemies, dummies)
 
 func _spawn_enemy(etype: String, pos: Vector3, pts: Array, hp_mult: float) -> void:
 	var rig := EnemyRig.new()
@@ -70,118 +84,33 @@ func _spawn_enemy(etype: String, pos: Vector3, pts: Array, hp_mult: float) -> vo
 	add_child(rig)
 	var base_hp := 180.0 if etype == "patrol_drone" else (115.0 if etype == "tunnel_lurker" else 130.0)
 	enemies.append({
-		"type": etype,
-		"rig": rig,
-		"pos": pos,
-		"yaw": 0.0,
-		"hp": base_hp * hp_mult,
-		"max_hp": base_hp * hp_mult,
-		"state": "PATROL",
-		"pts": pts,
-		"pt_idx": 0,
-		"target": pos,
-		"timer": 0.0,
-		"stun": 0.0,
-		"atk_cd": 0.0,
+		"type": etype, "rig": rig, "pos": pos, "yaw": 0.0,
+		"hp": base_hp * hp_mult, "max_hp": base_hp * hp_mult,
+		"state": "PATROL", "pts": pts, "pt_idx": 0, "target": pos,
+		"timer": 0.0, "stun": 0.0, "atk_cd": 0.0,
 		"hearing": 1.6 if etype == "echo_stalker" else (1.0 if etype == "tunnel_lurker" else 0.45),
 		"vision": 3.5 if etype == "echo_stalker" else (14.0 if etype == "tunnel_lurker" else 18.0),
 		"speed": 5.2 if etype == "echo_stalker" else (4.6 if etype == "tunnel_lurker" else 3.2)
 	})
 
-func _on_player_fired(origin: Vector3, dir: Vector3, wd: Dictionary, suppressed: bool) -> void:
-	var pellets := int(wd["pellets"])
-	var spread := float(wd["spread_ads"] if player.is_ads else wd["spread_hip"])
-	var range_m := float(wd["range"])
-	var hit_any := false
-	var hit_weak := false
-	var hit_kill := false
-
-	for p in range(pellets):
-		var d := (dir + Vector3(randf_range(-spread, spread), randf_range(-spread, spread), randf_range(-spread, spread))).normalized()
-		var max_t := range_m
-		var space := get_world_3d().direct_space_state
-		var query := PhysicsRayQueryParameters3D.create(origin, origin + d * range_m, 1)
-		var res := space.intersect_ray(query)
-		var end_pos := origin + d * range_m
-		if not res.is_empty():
-			end_pos = res["position"]
-			max_t = origin.distance_to(end_pos)
-
-		# Check enemy sphere hits (weak-point core/head = 2x)
-		var best_e: Dictionary = {}
-		var best_weak := false
-		for en in enemies:
-			if en["state"] == "DEAD":
-				continue
-			var ep: Vector3 = en["pos"]
-			var head_y := 2.0 if en["type"] == "patrol_drone" else (0.72 if en["type"] == "tunnel_lurker" else 1.62)
-			var body_y := 2.0 if en["type"] == "patrol_drone" else (0.50 if en["type"] == "tunnel_lurker" else 1.05)
-			var th := _ray_sphere(origin, d, Vector3(ep.x, head_y, ep.z), 0.34, max_t)
-			if th >= 0.0:
-				max_t = th
-				best_e = en
-				best_weak = true
-			else:
-				var tb := _ray_sphere(origin, d, Vector3(ep.x, body_y, ep.z), 0.62, max_t)
-				if tb >= 0.0:
-					max_t = tb
-					best_e = en
-					best_weak = false
-
-		# Check training dummies
-		var hit_dummy := false
-		if best_e.is_empty():
-			for dm in dummies:
-				var dp := Vector3(dm["x"], 1.72, dm["z"])
-				if _ray_sphere(origin, d, dp, 0.25, max_t) >= 0.0:
-					hit_dummy = true
-					hit_weak = true
-					break
-				if _ray_sphere(origin, d, Vector3(dm["x"], 1.15, dm["z"]), 0.45, max_t) >= 0.0:
-					hit_dummy = true
-					break
-
-		if p == 0:
-			var tracer_end := origin + d * max_t
-			PoolManager.spawn_tracer(origin + Vector3(0, -0.1, 0) + d * 0.7, tracer_end, suppressed)
-			PoolManager.spawn_spark(tracer_end)
-
-		if not best_e.is_empty():
-			hit_any = true
-			hit_weak = hit_weak or best_weak
-			var dmg := float(wd["damage"]) * (float(wd["headshot_mult"]) if best_weak else 1.0)
-			if best_e["type"] == "patrol_drone" and not best_weak:
-				dmg *= 0.5
-			best_e["hp"] = float(best_e["hp"]) - dmg
-			best_e["state"] = "COMBAT"
-			best_e["target"] = player.global_position
-			best_e["timer"] = 12.0
-			if float(best_e["hp"]) <= 0.0:
-				best_e["state"] = "DEAD"
-				best_e["rig"].queue_free()
-				kills += 1
-				if best_weak:
-					headshots += 1
-				hit_kill = true
-		elif hit_dummy:
-			hit_any = true
-
-	if hit_any:
-		AudioManager.play_hit(hit_weak, hit_kill)
-		if hit_marker_callback.is_valid():
-			hit_marker_callback.call(hit_kill, hit_weak)
-
-func _ray_sphere(o: Vector3, d: Vector3, c: Vector3, r: float, max_t: float) -> float:
-	var f := o - c
-	var b := 2.0 * f.dot(d)
-	var cc := f.length_squared() - r * r
-	var disc := b * b - 4.0 * cc
-	if disc < 0.0:
-		return -1.0
-	var t := (-b - sqrt(disc)) * 0.5
-	if t >= 0.0 and t <= max_t:
-		return t
-	return -1.0
+func _on_ballistic_hit(_pos: Vector3, _norm: Vector3, dmg: float, weak: bool, is_enemy: bool, en: Dictionary) -> void:
+	var is_kill := false
+	if is_enemy and not en.is_empty() and en["state"] != "DEAD":
+		var eff_dmg := dmg * (0.5 if (en["type"] == "patrol_drone" and not weak) else 1.0)
+		en["hp"] = float(en["hp"]) - eff_dmg
+		en["state"] = "COMBAT"
+		en["target"] = player.global_position
+		en["timer"] = 12.0
+		if float(en["hp"]) <= 0.0:
+			en["state"] = "DEAD"
+			en["rig"].queue_free()
+			kills += 1
+			if weak:
+				headshots += 1
+			is_kill = true
+	AudioManager.play_hit(weak, is_kill)
+	if hit_marker_callback.is_valid():
+		hit_marker_callback.call(is_kill, weak)
 
 func _on_noise(pos: Vector3, radius: float) -> void:
 	for en in enemies:
@@ -197,14 +126,13 @@ func _on_noise(pos: Vector3, radius: float) -> void:
 
 func _on_interact() -> void:
 	var pp := player.global_position
-	var tpos: Vector3 = map_data["terminal_pos"]
-	if not terminal_hacked and pp.distance_to(tpos) < 3.6:
+	if not terminal_hacked and pp.distance_to(map_data["terminal_pos"]) < 3.8:
 		terminal_hacked = true
 		var ts = map_data["terminal_screen"]
 		if ts is MeshInstance3D:
 			ts.material_override = WeaponModel.make_mat(Color(0.06, 0.73, 0.51), 0.0, 0.3, Color(0.06, 0.73, 0.51), 1.4)
 		AudioManager.play_pickup()
-		GameState.notify("Vault Terminal hacked! Go to Zone D Blast Door.")
+		GameState.notify("Terminal hacked! Extract unlocked.")
 		return
 
 	var mx: Vector3 = map_data["main_extract"]
@@ -213,13 +141,13 @@ func _on_interact() -> void:
 		holdout_timer = 60.0
 		_on_noise(mx, 75.0)
 		AudioManager.play_alert()
-		GameState.notify("Blast Door Holdout started (60s)!")
+		GameState.notify("Blast Door Holdout (60s)!")
 		return
 
 	for lc in loot_crates:
 		if bool(lc["opened"]):
 			continue
-		if pp.distance_to(Vector3(lc["x"], 0, lc["z"])) < 3.4:
+		if pp.distance_to(Vector3(lc["x"], 0, lc["z"])) < 3.5:
 			lc["opened"] = true
 			lc["node"].queue_free()
 			AudioManager.play_pickup()
@@ -238,7 +166,7 @@ func _on_throw(id: String) -> void:
 	if GameState.mode != "training":
 		counts[id] = int(counts.get(id, 0)) - 1
 	var fwd := -player.camera.global_basis.z
-	var target := player.global_position + Vector3(fwd.x, 0, fwd.z).normalized() * 12.0
+	var target := player.global_position + Vector3(fwd.x, 0, fwd.z).normalized() * 14.0
 	if id == "flare":
 		var fl := OmniLight3D.new()
 		fl.position = target + Vector3(0, 1.0, 0)
@@ -248,7 +176,7 @@ func _on_throw(id: String) -> void:
 		add_child(fl)
 		flares.append({ "pos": target, "timer": 10.0, "node": fl })
 		_on_noise(target, 28.0)
-		GameState.notify("Flare deployed (luring Echo Stalkers)")
+		GameState.notify("Flare deployed")
 	elif id == "frag":
 		AudioManager.play_explosion()
 		for en in enemies:
@@ -259,6 +187,18 @@ func _on_throw(id: String) -> void:
 					en["rig"].queue_free()
 					kills += 1
 		GameState.notify("Frag detonated!")
+	elif id == "smoke":
+		var sm := MeshInstance3D.new()
+		var sp := SphereMesh.new()
+		sp.radius = 4.5
+		sm.mesh = sp
+		var sm_m := WeaponModel.make_mat(Color(0.78, 0.82, 0.86, 0.72), 0.0, 1.0)
+		sm_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sm.material_override = sm_m
+		sm.position = target + Vector3(0, 2.2, 0)
+		add_child(sm)
+		flares.append({ "pos": target, "timer": 14.0, "node": sm })
+		GameState.notify("Smoke deployed")
 	else:
 		AudioManager.play_emp()
 		for en in enemies:
@@ -304,36 +244,32 @@ func _process(delta: float) -> void:
 					door.position.y = 7.0
 				GameState.notify("BLAST DOOR OPEN! Extract now!")
 
-	# Update training dummies
 	for dm in dummies:
 		if bool(dm["moving"]):
 			dm["x"] = float(dm["base_x"]) + sin(elapsed * 1.4 + float(dm["phase"])) * float(dm["range"])
 			dm["node"].position.x = dm["x"]
 
-	# Update flares
 	for i in range(flares.size() - 1, -1, -1):
 		flares[i]["timer"] = float(flares[i]["timer"]) - delta
 		if float(flares[i]["timer"]) <= 0.0:
 			flares[i]["node"].queue_free()
 			flares.remove_at(i)
 
-	# 10 Hz AI tick
 	ai_accum += delta
 	if ai_accum >= 0.1:
 		_tick_ai(ai_accum)
 		ai_accum = 0.0
 
-	# Extraction check
 	var pp := player.global_position
 	var ex_label := ""
 	if GameState.mode != "training":
-		if main_open and pp.distance_to(map_data["main_extract"]) <= 4.6:
+		if main_open and pp.distance_to(map_data["main_extract"]) <= 4.8:
 			ex_label = "MAIN EXTRACT"
 			extract_progress += delta
 			if extract_progress >= 8.0:
 				finish_raid(true, "main")
 				return
-		elif pp.distance_to(map_data["early_extract"]) <= 4.2:
+		elif pp.distance_to(map_data["early_extract"]) <= 4.4:
 			ex_label = "EARLY EXTRACT"
 			extract_progress += delta
 			if extract_progress >= 8.0:
@@ -342,7 +278,6 @@ func _process(delta: float) -> void:
 		else:
 			extract_progress = 0.0
 
-	# Push HUD snapshot at ~20 Hz
 	hud_accum += delta
 	if hud_accum >= 0.05:
 		_sync_hud(ex_label)
@@ -362,7 +297,7 @@ func _tick_ai(dt: float) -> void:
 
 		var ep: Vector3 = en["pos"]
 		var dist := ep.distance_to(pp)
-		var eff_vis := float(en["vision"]) * (1.0 if player.flashlight_on else 0.35)
+		var eff_vis := float(en["vision"]) * (1.0 if player.flashlight_on else 0.45)
 		if dist <= eff_vis:
 			en["state"] = "COMBAT"
 			en["target"] = pp
@@ -374,7 +309,7 @@ func _tick_ai(dt: float) -> void:
 			var pts: Array = en["pts"]
 			if pts.size() > 0:
 				dest = pts[int(en["pt_idx"]) % pts.size()]
-				if ep.distance_to(dest) < 1.2:
+				if ep.distance_to(dest) < 1.4:
 					en["pt_idx"] = (int(en["pt_idx"]) + 1) % pts.size()
 		elif en["state"] == "SUSPICIOUS":
 			dest = en["target"]
@@ -406,7 +341,6 @@ func _tick_ai(dt: float) -> void:
 		rig.set_ai_state(en["state"])
 		rig.animate(elapsed, en["state"])
 
-		# Attack player
 		en["atk_cd"] = maxf(0.0, float(en["atk_cd"]) - dt)
 		var atk_r := 14.0 if en["type"] == "patrol_drone" else 2.4
 		if en["state"] == "COMBAT" and dist <= atk_r and float(en["atk_cd"]) <= 0.0:
@@ -422,22 +356,14 @@ func _tick_ai(dt: float) -> void:
 
 func _sync_hud(ex_label: String) -> void:
 	var pp := player.global_position
-	var zone := "Zone A"
-	if GameState.mode == "training":
-		zone = "Range 01"
-	elif pp.z < -16.0:
-		zone = "Zone C" if pp.x < 0.0 else "Zone D"
-	elif pp.z < 17.0:
-		zone = "Zone B"
-
 	var prompt := ""
-	if not terminal_hacked and pp.distance_to(map_data["terminal_pos"]) < 3.6:
+	if not terminal_hacked and pp.distance_to(map_data["terminal_pos"]) < 3.8:
 		prompt = "Hack Terminal"
 	elif not holdout_active and not main_open and pp.distance_to(map_data["main_extract"]) < 6.5:
 		prompt = "Blast Door (60s)"
 	else:
 		for lc in loot_crates:
-			if not bool(lc["opened"]) and pp.distance_to(Vector3(lc["x"], 0, lc["z"])) < 3.4:
+			if not bool(lc["opened"]) and pp.distance_to(Vector3(lc["x"], 0, lc["z"])) < 3.5:
 				prompt = "Open Crate"
 				break
 
@@ -450,51 +376,42 @@ func _sync_hud(ex_label: String) -> void:
 			alert = "combat"
 		elif en["state"] == "SUSPICIOUS" and alert == "clear":
 			alert = "suspicious"
-		if Vector3(en["pos"]).distance_to(pp) <= 30.0 or en["state"] != "PATROL":
+		if Vector3(en["pos"]).distance_to(pp) <= 40.0 or en["state"] != "PATROL":
 			blips.append({ "x": en["pos"].x, "z": en["pos"].z, "type": "enemy", "state": en["state"] })
 	for lc in loot_crates:
-		if not bool(lc["opened"]) and Vector3(lc["x"], 0, lc["z"]).distance_to(pp) <= 22.0:
+		if not bool(lc["opened"]) and Vector3(lc["x"], 0, lc["z"]).distance_to(pp) <= 28.0:
 			blips.append({ "x": lc["x"], "z": lc["z"], "type": "loot" })
 
+	var wd: Dictionary = GameCatalog.WEAPONS[player.weapon_id]
+	var reload_p := 1.0 - clampf(player.reload_timer / maxf(0.1, float(wd["reload_time"])), 0.0, 1.0) if player.reloading else 0.0
+	var ch_id: String = str(SaveManager.data.get("selected_char", "scout"))
+
 	GameState.hud = {
-		"hp": player.hp,
-		"max_hp": player.max_hp,
-		"armor": player.armor,
-		"max_armor": player.max_armor,
-		"stamina": player.stamina,
-		"max_stamina": player.max_stamina,
-		"stance": player.stance,
-		"peek": player.lean_current,
-		"is_ads": player.is_ads,
-		"flashlight_on": player.flashlight_on,
-		"noise_radius": player.noise_radius,
-		"surface": player.surface_type,
-		"weapon_id": player.weapon_id,
-		"ammo": int(player.ammo_mag.get(player.weapon_id, 0)),
-		"reserve": int(player.ammo_res.get(player.weapon_id, 0)),
-		"reloading": player.reloading,
-		"kills": kills,
-		"headshots": headshots,
+		"hp": player.hp, "max_hp": player.max_hp,
+		"armor": player.armor, "max_armor": player.max_armor,
+		"stamina": player.stamina, "max_stamina": player.max_stamina,
+		"stance": player.stance, "peek": player.lean_current,
+		"is_ads": player.is_ads, "flashlight_on": player.flashlight_on,
+		"noise_radius": player.noise_radius, "surface": player.surface_type,
+		"weapon_id": player.weapon_id, "weapon_slot": player.active_slot,
+		"optic_id": player.optic_id, "zoom": player.current_zoom, "fire_mode": player.fire_mode,
+		"ammo": int(player.ammo_mag.get(player.active_slot, 0)),
+		"reserve": int(player.ammo_res.get(player.active_slot, 0)),
+		"reloading": player.reloading, "reload_progress": reload_p,
+		"kills": kills, "headshots": headshots,
 		"bag_count": backpack.size(),
-		"bag_max": 10 + int(GameCatalog.CHARACTERS.get(str(SaveManager.data.get("selected_char", "scout")), {}).get("bonus_slots", 0)),
-		"lock_count": SaveManager.data["lock_box"].size(),
-		"lock_max": SaveManager.get_lock_box_slots(),
-		"zone": zone,
-		"time_left": time_left,
-		"alert": alert,
+		"bag_max": 10 + int(GameCatalog.CHARACTERS.get(ch_id, {}).get("bonus_slots", 0)),
+		"zone": "Range 01" if GameState.mode == "training" else ("Outskirts" if GameState.map_id == "outskirts" else "Sector 04"),
+		"time_left": time_left, "alert": alert,
 		"skill_cd": player.skill_cd,
+		"skill_max_cd": float(GameCatalog.CHARACTERS.get(ch_id, {}).get("cooldown", 35.0)),
 		"throwable": player.active_throwable,
 		"throwable_count": int(SaveManager.data["throwables"].get(player.active_throwable, 0)),
 		"medkits": int(SaveManager.data.get("medkits", 0)),
-		"prompt": prompt,
-		"low_ceiling": player.low_ceiling_blocked,
-		"extract_label": ex_label,
-		"extract_progress": extract_progress,
-		"holdout_active": holdout_active,
-		"holdout_timer": holdout_timer,
-		"player_pos": pp,
-		"player_yaw": player.yaw,
-		"blips": blips
+		"prompt": prompt, "low_ceiling": player.low_ceiling_blocked,
+		"extract_label": ex_label, "extract_progress": extract_progress,
+		"holdout_active": holdout_active, "holdout_timer": holdout_timer,
+		"player_pos": pp, "player_yaw": player.yaw, "blips": blips
 	}
 
 func finish_raid(extracted: bool, ex_type: String) -> void:
@@ -519,24 +436,16 @@ func finish_raid(extracted: bool, ex_type: String) -> void:
 				"id": "rec_%d" % Time.get_ticks_msec(),
 				"title": "Recovery Drone (%d items)" % recovered.size(),
 				"sender": "Drone Network",
-				"body": "Autonomous drone recovered %d item(s) (%.0f%% roll)." % [recovered.size(), chance * 100.0],
-				"credits": 0,
-				"items": recovered
+				"body": "Autonomous drone recovered %d item(s)." % recovered.size(),
+				"credits": 0, "items": recovered
 			})
-
 	SaveManager.data["credits"] = int(SaveManager.data.get("credits", 0)) + credits
 	SaveManager.data["research_cores"] = int(SaveManager.data.get("research_cores", 0)) + cores
 	SaveManager.data["armor_dur"] = player.armor
 	SaveManager.save()
-
 	GameState.last_result = {
-		"extracted": extracted,
-		"type": ex_type,
-		"mode": GameState.mode,
-		"duration": int(elapsed),
-		"kills": kills,
-		"headshots": headshots,
-		"credits": credits,
-		"cores": cores
+		"extracted": extracted, "type": ex_type, "mode": GameState.mode,
+		"duration": int(elapsed), "kills": kills, "headshots": headshots,
+		"credits": credits, "cores": cores
 	}
 	GameState.go_to("result")
