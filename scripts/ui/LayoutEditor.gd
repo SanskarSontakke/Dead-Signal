@@ -65,8 +65,13 @@ func _build_ui() -> void:
 		preview_widgets[id] = p
 
 	# Compact top toolbar
+	var pad_x := safe_rect.position.x
+	var pad_y := safe_rect.position.y
 	var top := PanelContainer.new()
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	top.offset_left = pad_x
+	top.offset_right = -pad_x
+	top.offset_top = pad_y
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 6)
 
@@ -107,7 +112,10 @@ func _build_ui() -> void:
 	# Bottom compact inspector bar
 	var bot := PanelContainer.new()
 	bot.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	bot.offset_top = -54
+	bot.offset_left = pad_x
+	bot.offset_right = -pad_x
+	bot.offset_top = -(pad_y + 46)
+	bot.offset_bottom = -pad_y
 	var bb := HBoxContainer.new()
 	bb.add_theme_constant_override("separation", 10)
 

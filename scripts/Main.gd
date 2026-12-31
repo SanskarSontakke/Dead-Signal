@@ -17,10 +17,11 @@ func _ready() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui_layer.add_child(root)
 
-	# Micro FPS + Frame Time overlay
+	# Micro FPS + Frame Time overlay (inside safe area)
+	var sr := HudLayoutManager.get_safe_rect(get_viewport().get_visible_rect().size)
 	_fps_label = Label.new()
-	_fps_label.position = Vector2(14, 62)
-	_fps_label.add_theme_font_size_override("font_size", 9)
+	_fps_label.position = Vector2(sr.position.x, sr.position.y + 58)
+	_fps_label.add_theme_font_size_override("font_size", 10)
 	_fps_label.add_theme_color_override("font_color", Color(0.56, 0.64, 0.72, 0.85))
 	root.add_child(_fps_label)
 

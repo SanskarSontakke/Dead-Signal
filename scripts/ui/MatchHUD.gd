@@ -94,9 +94,10 @@ func _build_hud() -> void:
 		hit_rect.add_child(hcr)
 	add_child(hit_rect)
 
+	var safe := HudLayoutManager.get_safe_rect(get_viewport().get_visible_rect().size)
 	# Top-left slim status pill
 	var top_pill := PanelContainer.new()
-	top_pill.position = Vector2(14, 8)
+	top_pill.position = Vector2(safe.position.x, safe.position.y)
 	var p_sb := StyleBoxFlat.new()
 	p_sb.bg_color = Color(0.03, 0.05, 0.07, 0.45)
 	p_sb.border_color = Color(1, 1, 1, 0.14)
@@ -116,18 +117,18 @@ func _build_hud() -> void:
 	ceiling_label = Label.new()
 	ceiling_label.text = "LOW CEILING"
 	ceiling_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	ceiling_label.position = Vector2(-42, 34)
+	ceiling_label.position = Vector2(-42, safe.position.y + 26)
 	ceiling_label.add_theme_font_size_override("font_size", 11)
 	ceiling_label.add_theme_color_override("font_color", TacticalTheme.COL_AMBER)
 	ceiling_label.visible = false
 	add_child(ceiling_label)
 
-	# Top-right compact Exit button (small icon pill)
+	# Top-left compact Exit button
 	var exit_btn := Button.new()
 	exit_btn.text = "EXIT"
-	exit_btn.position = Vector2(14, 34)
-	exit_btn.custom_minimum_size = Vector2(46, 22)
-	exit_btn.add_theme_font_size_override("font_size", 9)
+	exit_btn.position = Vector2(safe.position.x, safe.position.y + 28)
+	exit_btn.custom_minimum_size = Vector2(54, 28)
+	exit_btn.add_theme_font_size_override("font_size", 10)
 	exit_btn.pressed.connect(func() -> void:
 		AudioManager.play_ui_click()
 		if world != null:

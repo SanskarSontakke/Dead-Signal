@@ -98,18 +98,18 @@ func get_preset(name: String) -> Dictionary:
 	return p
 
 func get_safe_rect(viewport_size: Vector2) -> Rect2:
-	var pad_x := 14.0
-	var pad_y := 8.0
+	var pad_x := 44.0 if OS.has_feature("android") else 24.0
+	var pad_y := 18.0 if OS.has_feature("android") else 12.0
 	if OS.has_feature("android"):
 		var safe := DisplayServer.get_display_safe_area()
 		var win := Vector2(DisplayServer.window_get_size())
 		if win.x > 1.0 and win.y > 1.0 and safe.size.x > 0:
 			var sx := viewport_size.x / win.x
 			var sy := viewport_size.y / win.y
-			var left := maxf(pad_x, safe.position.x * sx)
-			var top := maxf(pad_y, safe.position.y * sy)
-			var right := maxf(pad_x, (win.x - safe.end.x) * sx)
-			var bottom := maxf(pad_y, (win.y - safe.end.y) * sy)
+			var left := maxf(pad_x, safe.position.x * sx + 10.0)
+			var top := maxf(pad_y, safe.position.y * sy + 6.0)
+			var right := maxf(pad_x, (win.x - safe.end.x) * sx + 10.0)
+			var bottom := maxf(pad_y, (win.y - safe.end.y) * sy + 8.0)
 			return Rect2(Vector2(left, top), viewport_size - Vector2(left + right, top + bottom))
 	return Rect2(Vector2(pad_x, pad_y), viewport_size - Vector2(pad_x * 2.0, pad_y * 2.0))
 

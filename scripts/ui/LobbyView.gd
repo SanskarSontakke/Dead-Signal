@@ -126,12 +126,19 @@ func _build_lobby_ui() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_layer.add_child(root)
 
+	var pad_x := 44.0
+	var pad_y := 18.0
+	if OS.has_feature("android"):
+		var sr := HudLayoutManager.get_safe_rect(get_viewport().get_visible_rect().size)
+		pad_x = maxf(44.0, sr.position.x)
+		pad_y = maxf(18.0, sr.position.y)
+
 	# Top Bar
 	var top_bar := HBoxContainer.new()
 	top_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	top_bar.offset_left = 14
-	top_bar.offset_right = -14
-	top_bar.offset_top = 8
+	top_bar.offset_left = pad_x
+	top_bar.offset_right = -pad_x
+	top_bar.offset_top = pad_y
 	top_bar.add_theme_constant_override("separation", 8)
 
 	var brand := PanelContainer.new()
@@ -148,6 +155,7 @@ func _build_lobby_ui() -> void:
 	bb.add_child(squad_lbl)
 	var add_bot := Button.new()
 	add_bot.text = "+BOT"
+	add_bot.custom_minimum_size = Vector2(54, 34)
 	add_bot.pressed.connect(func() -> void:
 		AudioManager.play_ui_click()
 		NetworkManager.add_sim_teammate()
@@ -155,6 +163,7 @@ func _build_lobby_ui() -> void:
 	bb.add_child(add_bot)
 	var lan_btn := Button.new()
 	lan_btn.text = "LAN ROOM"
+	lan_btn.custom_minimum_size = Vector2(82, 34)
 	lan_btn.pressed.connect(func() -> void: _open_modal("room"))
 	bb.add_child(lan_btn)
 	brand.add_child(bb)
@@ -176,6 +185,7 @@ func _build_lobby_ui() -> void:
 	pb.add_child(cores_lbl)
 	var mail_btn := Button.new()
 	mail_btn.text = "MAIL"
+	mail_btn.custom_minimum_size = Vector2(56, 34)
 	mail_btn.pressed.connect(func() -> void: _open_modal("mail"))
 	pb.add_child(mail_btn)
 	prof.add_child(pb)
@@ -186,11 +196,11 @@ func _build_lobby_ui() -> void:
 	# Left Rail: Mode / Perspective
 	var left := PanelContainer.new()
 	left.set_anchors_preset(Control.PRESET_CENTER_LEFT)
-	left.offset_left = 14
-	left.offset_top = -95
-	left.custom_minimum_size = Vector2(180, 0)
+	left.offset_left = pad_x
+	left.offset_top = -100
+	left.custom_minimum_size = Vector2(186, 0)
 	var lv := VBoxContainer.new()
-	lv.add_theme_constant_override("separation", 5)
+	lv.add_theme_constant_override("separation", 6)
 	for m in [
 		{ "id": "story", "label": "Story Operation" },
 		{ "id": "scavenge", "label": "Free Scavenge" },
@@ -198,16 +208,20 @@ func _build_lobby_ui() -> void:
 	]:
 		var mb := Button.new()
 		mb.text = m["label"]
+		mb.custom_minimum_size = Vector2(0, 34)
 		mb.pressed.connect(func() -> void:
 			AudioManager.play_ui_click()
 			GameState.mode = m["id"]
 			start_btn.text = "ENTER TRAINING" if m["id"] == "training" else "START MATCH"
+			GameState.notify("Mode: " + m["label"])
 		)
 		lv.add_child(mb)
 	var p_row := HBoxContainer.new()
+	p_row.add_theme_constant_override("separation", 6)
 	for pv in ["TPP", "FPP"]:
 		var pvb := Button.new()
 		pvb.text = pv
+		pvb.custom_minimum_size = Vector2(0, 32)
 		pvb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pvb.pressed.connect(func() -> void:
 			AudioManager.play_ui_click()
@@ -222,10 +236,10 @@ func _build_lobby_ui() -> void:
 	# Right Rail: Meta tabs
 	var right := VBoxContainer.new()
 	right.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-	right.offset_right = -14
-	right.offset_left = -168
-	right.offset_top = -105
-	right.add_theme_constant_override("separation", 5)
+	right.offset_right = -pad_x
+	right.offset_left = -(pad_x + 166)
+	right.offset_top = -108
+	right.add_theme_constant_override("separation", 6)
 	for item in [
 		{ "id": "loadout", "label": "LOADOUT & STASH" },
 		{ "id": "market", "label": "BLACK MARKET" },
@@ -235,6 +249,7 @@ func _build_lobby_ui() -> void:
 	]:
 		var nb := Button.new()
 		nb.text = item["label"]
+		nb.custom_minimum_size = Vector2(0, 34)
 		nb.pressed.connect(func() -> void: _open_modal(item["id"]))
 		right.add_child(nb)
 	root.add_child(right)
@@ -242,15 +257,15 @@ func _build_lobby_ui() -> void:
 	# Bottom Row: START MATCH + Emotes + Layout Editor + Settings
 	var bot := HBoxContainer.new()
 	bot.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	bot.offset_left = 14
-	bot.offset_right = -14
-	bot.offset_top = -54
-	bot.offset_bottom = -10
+	bot.offset_left = pad_x
+	bot.offset_right = -pad_x
+	bot.offset_top = -(pad_y + 44)
+	bot.offset_bottom = -pad_y
 	bot.add_theme_constant_override("separation", 8)
 
 	start_btn = Button.new()
 	start_btn.text = "ENTER TRAINING" if GameState.mode == "training" else "START MATCH"
-	start_btn.custom_minimum_size = Vector2(180, 42)
+	start_btn.custom_minimum_size = Vector2(180, 44)
 	start_btn.add_theme_font_size_override("font_size", 15)
 	TacticalTheme.style_primary_button(start_btn)
 	start_btn.pressed.connect(func() -> void:
@@ -267,7 +282,9 @@ func _build_lobby_ui() -> void:
 	for em in ["wave", "salute", "ready"]:
 		var eb := Button.new()
 		eb.text = em.to_upper()
+		eb.custom_minimum_size = Vector2(64, 38)
 		eb.pressed.connect(func() -> void:
+			AudioManager.play_ui_click()
 			_emote = em
 			_emote_timer = 2.2
 		)
@@ -275,6 +292,7 @@ func _build_lobby_ui() -> void:
 
 	var le_btn := Button.new()
 	le_btn.text = "HUD LAYOUT"
+	le_btn.custom_minimum_size = Vector2(96, 38)
 	le_btn.pressed.connect(func() -> void:
 		AudioManager.play_ui_click()
 		GameState.go_to("layout_editor")
@@ -283,6 +301,7 @@ func _build_lobby_ui() -> void:
 
 	var set_btn := Button.new()
 	set_btn.text = "SETTINGS"
+	set_btn.custom_minimum_size = Vector2(82, 38)
 	set_btn.pressed.connect(func() -> void: _open_modal("settings"))
 	bot.add_child(set_btn)
 
