@@ -30,32 +30,45 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            ${{ runner.temp }}/godot
-            ${{ env.HOME }}/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATE_DIR }}
-          key: godot-${{ env.GODOT_VERSION }}-android-v1
+            /tmp/godot-ci
+            ~/.local/share/godot/export_templates/4.4.1.stable
+          key: godot-${{ env.GODOT_VERSION }}-android-v2
 
-      - name: Download & Install Godot 4.4.1 + Export Templates
-        if: steps.cache-godot.outputs.cache-hit != 'true'
+      - name: Ensure Godot 4.4.1 & Export Templates Installed
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "${RUNNER_TEMP}/godot"
-          mkdir -p "${HOME}/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}"
-
-          GODOT_ZIP="Godot_v${GODOT_VERSION}_linux.x86_64.zip"
-          TEMPLATES_TPZ="Godot_v${GODOT_VERSION}_export_templates.tpz"
+          GODOT_DIR="/tmp/godot-ci"
+          TPL_DIR="${HOME}/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}"
           BASE_URL="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
 
-          curl -sSL "${BASE_URL}/${GODOT_ZIP}" -o "${RUNNER_TEMP}/${GODOT_ZIP}"
-          unzip -q -o "${RUNNER_TEMP}/${GODOT_ZIP}" -d "${RUNNER_TEMP}/godot"
-          mv "${RUNNER_TEMP}/godot/Godot_v${GODOT_VERSION}_linux.x86_64" "${RUNNER_TEMP}/godot/godot"
-          chmod +x "${RUNNER_TEMP}/godot/godot"
-          rm -f "${RUNNER_TEMP}/${GODOT_ZIP}"
+          mkdir -p "${GODOT_DIR}" "${TPL_DIR}"
 
-          curl -sSL "${BASE_URL}/${TEMPLATES_TPZ}" -o "${RUNNER_TEMP}/${TEMPLATES_TPZ}"
-          unzip -q -o "${RUNNER_TEMP}/${TEMPLATES_TPZ}" -d "${RUNNER_TEMP}/tpl_extract"
-          mv "${RUNNER_TEMP}/tpl_extract/templates/"* "${HOME}/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/"
-          rm -rf "${RUNNER_TEMP}/${TEMPLATES_TPZ}" "${RUNNER_TEMP}/tpl_extract"
+          if [ ! -x "${GODOT_DIR}/godot" ]; then
+            echo "Downloading Godot ${GODOT_VERSION}..."
+            GODOT_ZIP="Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+            curl -sSL "${BASE_URL}/${GODOT_ZIP}" -o "/tmp/${GODOT_ZIP}"
+            unzip -q -o "/tmp/${GODOT_ZIP}" -d "${GODOT_DIR}"
+            mv "${GODOT_DIR}/Godot_v${GODOT_VERSION}_linux.x86_64" "${GODOT_DIR}/godot"
+            chmod +x "${GODOT_DIR}/godot"
+            rm -f "/tmp/${GODOT_ZIP}"
+          else
+            echo "Godot binary found in cache."
+          fi
+
+          if [ ! -f "${TPL_DIR}/android_debug.apk" ] || [ ! -f "${TPL_DIR}/android_release.apk" ]; then
+            echo "Downloading Godot ${GODOT_VERSION} export templates..."
+            TEMPLATES_TPZ="Godot_v${GODOT_VERSION}_export_templates.tpz"
+            curl -sSL "${BASE_URL}/${TEMPLATES_TPZ}" -o "/tmp/${TEMPLATES_TPZ}"
+            rm -rf /tmp/tpl_extract
+            unzip -q -o "/tmp/${TEMPLATES_TPZ}" -d /tmp/tpl_extract
+            cp -f /tmp/tpl_extract/templates/* "${TPL_DIR}/"
+            rm -rf "/tmp/${TEMPLATES_TPZ}" /tmp/tpl_extract
+          else
+            echo "Android export templates found in cache."
+          fi
+
+          ls -lh "${TPL_DIR}/android_debug.apk" "${TPL_DIR}/android_release.apk"
 
       - name: Configure Android SDK, Keystore & Godot Editor Settings
         shell: bash
@@ -65,14 +78,12 @@ jobs:
           echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
 
-          # Ensure apksigner / build-tools exist
           if ! find "${SDK_ROOT}/build-tools" -name apksigner -type f 2>/dev/null | grep -q apksigner; then
             SDKMANAGER="$(find "${SDK_ROOT}/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1)"
             yes | "${SDKMANAGER}" --licenses >/dev/null || true
             "${SDKMANAGER}" "build-tools;35.0.0" "platform-tools"
           fi
 
-          # Generate consistent debug keystore with absolute path
           KEYSTORE_PATH="${HOME}/.android/debug.keystore"
           mkdir -p "${HOME}/.android"
           if [ ! -f "${KEYSTORE_PATH}" ]; then
@@ -87,7 +98,6 @@ jobs:
               -dname "CN=Android Debug,O=DeadSignal,C=US"
           fi
 
-          # Write Godot 4.4 editor settings with absolute paths (never ~)
           mkdir -p "${HOME}/.config/godot"
           cat > "${HOME}/.config/godot/editor_settings-4.4.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
@@ -108,16 +118,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          GODOT="${RUNNER_TEMP}/godot/godot"
+          GODOT="/tmp/godot-ci/godot"
           "${GODOT}" --headless --path . --import --quit
-          # Verify Main scene & autoload scripts parse cleanly with zero errors
           "${GODOT}" --headless --path . --quit-after 3
 
       - name: Export Signed Debug APK
         shell: bash
         run: |
           set -euo pipefail
-          GODOT="${RUNNER_TEMP}/godot/godot"
+          GODOT="/tmp/godot-ci/godot"
           mkdir -p build
           "${GODOT}" --headless --path . --export-debug "Android" build/DeadSignal-debug.apk
 
