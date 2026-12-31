@@ -25,6 +25,7 @@ import {
   WeaponId,
 } from '../types/game';
 import { hasLineOfSight, raycastSphere, raycastWorld, resolveCircleAABB } from './collision';
+import { gyro } from './gyroscope';
 import { buildMap, LootSpawn, MapBuildResult } from './maps';
 import { buildCharacterRig, buildEnemyMesh, buildLootCrate, buildTargetDummy, buildWeaponMesh, CharacterRig, EnemyRig } from './models';
 
@@ -182,7 +183,11 @@ export class GameEngine {
   private lastPointerY = 0;
   private touchMoveX = 0;
   private touchMoveY = 0;
+  private touchSprint = false;
   private touchFireHeld = false;
+  private py = 0;
+  private vy = 0;
+  private unsubGyro: (() => void) | null = null;
 
   // Loop timers
   private rafId = 0;
@@ -402,6 +407,19 @@ export class GameEngine {
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
     dom.addEventListener('contextmenu', this.onContextMenu);
+
+    this.unsubGyro = gyro.subscribe((sample) => {
+      if (useGameStore.getState().inventoryOpenInRaid) return;
+      const settings = useGameStore.getState().save.settings;
+      const mode = settings.gyroMode || (settings.gyroEnabled ? 'always' : 'off');
+      if (mode === 'off') return;
+      if (mode === 'ads' && !this.isAds) return;
+      const sens = this.isAds ? (settings.gyroAdsSensitivity ?? 0.75) : (settings.gyroHipSensitivity ?? 1.0);
+      const sx = settings.gyroInvertX ? -1 : 1;
+      const sy = settings.gyroInvertY ? -1 : 1;
+      this.pyaw += sample.yawDelta * sens * sx;
+      this.ppitch = Math.max(-1.1, Math.min(1.1, this.ppitch + sample.pitchDelta * sens * sy));
+    });
   }
 
   private onContextMenu = (e: MouseEvent) => e.preventDefault();
@@ -518,8 +536,25 @@ export class GameEngine {
     this.peek = this.peek === dir ? 0 : dir;
   }
 
+  public setPeekDirect(dir: PeekDir) {
+    this.peek = dir;
+  }
+
+  public setAds(active: boolean) {
+    this.isAds = active;
+  }
+
   public toggleAds() {
     this.isAds = !this.isAds;
+  }
+
+  public jump() {
+    if (this.py <= 0.02 && !this.isDbno) {
+      this.stance = 'stand';
+      this.vy = 5.4;
+      audio.playFootstep(this.surfaceType, 0.7);
+      this.emitNoise(this.px, this.pz, 10);
+    }
   }
 
   public toggleFlashlight() {
@@ -537,9 +572,18 @@ export class GameEngine {
     audio.playReload();
   }
 
-  public setTouchMove(x: number, y: number) {
+  public setTouchMove(x: number, y: number, sprint = false) {
     this.touchMoveX = x;
     this.touchMoveY = y;
+    this.touchSprint = sprint;
+  }
+
+  public applyTouchLook(dx: number, dy: number) {
+    if (useGameStore.getState().inventoryOpenInRaid) return;
+    const settings = useGameStore.getState().save.settings;
+    const sens = 0.0036 * settings.sensitivity * (this.isAds ? settings.adsSensitivity : 1.0);
+    this.pyaw -= dx * sens;
+    this.ppitch = Math.max(-1.1, Math.min(1.1, this.ppitch - dy * sens));
   }
 
   public setTouchFire(held: boolean) {
@@ -1430,9 +1474,10 @@ export class GameEngine {
       }
     }
 
-    // Update camera (Dual FPP / TPP with spring-arm wall collision)
-    const eyeY = this.isDbno ? 0.6 : this.stance === 'prone' ? 0.52 : this.stance === 'crouch' ? 1.12 : 1.62;
-    const targetFov = this.isAds ? def.adsFov : 75;
+    // Update camera (Dual FPP / TPP with spring-arm wall collision & mobile landscape framing)
+    const eyeY = (this.isDbno ? 0.6 : this.stance === 'prone' ? 0.52 : this.stance === 'crouch' ? 1.12 : 1.62) + this.py;
+    const aspectBoost = Math.max(0, (this.camera.aspect - 1.78) * 6);
+    const targetFov = this.isAds ? def.adsFov : Math.min(84, 72 + aspectBoost);
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 12);
     this.camera.updateProjectionMatrix();
 
@@ -1456,42 +1501,47 @@ export class GameEngine {
     } else {
       this.playerRig.root.visible = true;
       this.fppGroup.visible = false;
-      const shoulderSide = this.peek === -1 ? -0.78 : 0.72;
-      const idealDist = 3.25;
+      // Offset right so operator sits in the lower-left third above the slim vitals bar
+      const shoulderSide = this.peek === -1 ? -0.68 : 0.68;
+      const idealDist = 3.05;
       const idealX = this.px + rightX * shoulderSide - fwdX * idealDist;
-      const idealY = eyeY + 0.65 - this.ppitch * 1.1;
+      const idealY = eyeY + 0.52 - this.ppitch * 0.95;
       const idealZ = this.pz + rightZ * shoulderSide - fwdZ * idealDist;
 
+      const ddx = idealX - this.px;
+      const ddy = idealY - eyeY;
+      const ddz = idealZ - this.pz;
+      const dlen = Math.hypot(ddx, ddy, ddz) || 1;
       const camHit = raycastWorld(
         this.px,
         eyeY,
         this.pz,
-        (idealX - this.px) / Math.hypot(idealX - this.px, idealY - eyeY, idealZ - this.pz),
-        (idealY - eyeY) / Math.hypot(idealX - this.px, idealY - eyeY, idealZ - this.pz),
-        (idealZ - this.pz) / Math.hypot(idealX - this.px, idealY - eyeY, idealZ - this.pz),
-        Math.hypot(idealX - this.px, idealY - eyeY, idealZ - this.pz),
+        ddx / dlen,
+        ddy / dlen,
+        ddz / dlen,
+        dlen,
         this.map.colliders
       );
       if (camHit) {
         this.camera.position.set(
-          camHit.x - (idealX - this.px) * 0.08,
-          Math.max(0.5, camHit.y),
-          camHit.z - (idealZ - this.pz) * 0.08
+          camHit.x - ddx * 0.08,
+          Math.max(0.55, camHit.y),
+          camHit.z - ddz * 0.08
         );
       } else {
-        this.camera.position.set(idealX, Math.max(0.6, idealY), idealZ);
+        this.camera.position.set(idealX, Math.max(0.75, idealY), idealZ);
       }
     }
 
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.y = this.pyaw;
-    this.camera.rotation.x = this.ppitch;
+    this.camera.rotation.x = this.ppitch + (this.perspective === 'TPP' && !this.isAds ? -0.06 : 0);
     this.camera.rotation.z = -this.peek * 0.12;
 
-    this.flashlight.intensity = this.flashlightOn ? 30 : 0;
+    this.flashlight.intensity = this.flashlightOn ? 32 : 0;
 
     // Update player TPP mesh
-    this.playerRig.root.position.set(this.px, 0, this.pz);
+    this.playerRig.root.position.set(this.px, this.py, this.pz);
     this.playerRig.root.rotation.y = this.pyaw;
     this.playerRig.torso.rotation.z = -this.peek * 0.36;
     this.playerRig.torso.position.y = this.stance === 'prone' ? 0.25 : this.stance === 'crouch' ? 0.52 : 0.75;
@@ -1680,6 +1730,8 @@ export class GameEngine {
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
     dom.removeEventListener('contextmenu', this.onContextMenu);
+    this.unsubGyro?.();
+    this.unsubGyro = null;
     if (document.pointerLockElement === dom) document.exitPointerLock();
     this.renderer.dispose();
     if (dom.parentNode === this.container) {

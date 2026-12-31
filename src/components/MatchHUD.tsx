@@ -1,11 +1,11 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Backpack,
-  Crosshair,
   Eye,
   Flashlight,
   Heart,
   LogOut,
+  Settings,
   Shield,
   Volume2,
   Zap,
@@ -13,6 +13,8 @@ import {
 import { CHARACTERS, THROWABLES, WEAPONS } from '../data/catalog';
 import { GameEngine } from '../engine/gameEngine';
 import { useGameStore } from '../store/gameStore';
+import { resolveTouchMode } from '../utils/device';
+import { MobileControls } from './MobileControls';
 
 function formatClock(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
@@ -31,10 +33,21 @@ export const MatchHUD: React.FC = () => {
   const inventoryOpen = useGameStore((s) => s.inventoryOpenInRaid);
   const setInventoryOpen = useGameStore((s) => s.setInventoryOpenInRaid);
   const setScreen = useGameStore((s) => s.setScreen);
+  const setActiveModal = useGameStore((s) => s.setActiveModal);
+
+  const [isTouchMode, setIsTouchMode] = useState(() => resolveTouchMode(save.settings.inputMode || 'auto'));
+
+  useEffect(() => {
+    const update = () => setIsTouchMode(resolveTouchMode(save.settings.inputMode || 'auto'));
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [save.settings.inputMode]);
 
   const activeChar = CHARACTERS[save.selectedCharacter];
   const weaponDef = WEAPONS[hud.currentWeaponId];
   const suppressed = save.hasSuppressor || weaponDef.defaultSuppressed;
+  const globalOp = save.settings.globalHudOpacity ?? 0.65;
 
   useEffect(() => {
     if (!mountRef.current) return;
@@ -46,8 +59,12 @@ export const MatchHUD: React.FC = () => {
     };
   }, [mode]);
 
-  const mapScale = 2.6; // pixels per meter on minimap
-  const ringPx = Math.min(136, Math.max(12, hud.noiseRadius * mapScale * 1.4));
+  const shortZone = hud.zoneName.split('—')[0].trim();
+  const mapSize = isTouchMode ? 88 : 112;
+  const mapHalf = mapSize / 2;
+  const mapScale = isTouchMode ? 1.55 : 2.0;
+  const ringPx = Math.min(mapSize - 8, Math.max(10, hud.noiseRadius * mapScale * 1.4));
+  const headingDeg = Math.round((((-hud.playerYaw * 180) / Math.PI) % 360 + 360) % 360);
 
   return (
     <>
@@ -55,6 +72,9 @@ export const MatchHUD: React.FC = () => {
       {hud.damageFlash > 0.05 && (
         <div className="damage-flash" style={{ opacity: hud.damageFlash }} />
       )}
+
+      {/* Multi-touch mobile overlay */}
+      {isTouchMode && <MobileControls engineRef={engineRef} />}
 
       {/* Floating Damage Numbers */}
       <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 9 }}>
@@ -76,7 +96,12 @@ export const MatchHUD: React.FC = () => {
       {/* Reticle / Crosshair */}
       {!inventoryOpen && (
         <>
-          <div className="crosshair" style={{ transform: `translate(-50%, -50%) scale(${hud.isAds ? 0.65 : hud.stance === 'crouch' ? 0.85 : 1.05})` }}>
+          <div
+            className="crosshair"
+            style={{
+              transform: `translate(-50%, -50%) scale(${hud.isAds ? 0.62 : hud.stance === 'crouch' ? 0.84 : 1.0})`,
+            }}
+          >
             <div className="ch-line ch-top" />
             <div className="ch-line ch-bot" />
             <div className="ch-line ch-left" />
@@ -89,98 +114,106 @@ export const MatchHUD: React.FC = () => {
         </>
       )}
 
-      <div className="match-hud">
-        {/* TOP ROW: Objective / Zone (Left) + Minimap w/ Acoustic Ring (Right) */}
+      <div className="match-hud compact-hud" style={{ opacity: Math.max(0.28, globalOp + 0.12) }}>
+        {/* TOP ROW */}
         <div className="hud-top">
-          <div className="panel-glass interactive" style={{ padding: '8px 12px', minWidth: 220 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-              <span className="display amber" style={{ fontSize: '0.82rem', fontWeight: 700 }}>
-                {hud.zoneName}
-              </span>
-              <span className="mono" style={{ fontSize: '0.78rem' }}>
-                {mode === 'training' ? 'RANGE' : formatClock(hud.matchTimeRemaining)}
-              </span>
-            </div>
-            <div style={{ display: 'flex', gap: 10, marginTop: 4, fontSize: '0.68rem' }} className="mono muted">
-              <span>KILLS: <strong style={{ color: '#f1f5f9' }}>{hud.kills}</strong></span>
-              <span>BAG: <strong style={{ color: '#f1f5f9' }}>{hud.backpack.length}/{hud.maxBackpackSlots}</strong></span>
-              <span>
-                {hud.alertStatus === 'combat' ? (
-                  <strong className="crimson">COMBAT</strong>
-                ) : hud.alertStatus === 'suspicious' ? (
-                  <strong className="amber">ALERT</strong>
-                ) : (
-                  <strong className="emerald">CLEAR</strong>
-                )}
-              </span>
-            </div>
-            {hud.blastDoorAlarm && (
-              <div className="crimson mono" style={{ fontSize: '0.74rem', marginTop: 4, fontWeight: 700 }}>
-                BLAST DOOR HOLDOUT: {hud.blastDoorTimer}s
-              </div>
-            )}
-            {hud.extractLabel && (
-              <div className="emerald mono" style={{ fontSize: '0.74rem', marginTop: 4, fontWeight: 700 }}>
-                {hud.extractLabel}: {(8 - hud.extractProgress).toFixed(1)}s
-              </div>
-            )}
-            <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
-              <button
-                id="hud-btn-perspective"
-                className="pill-btn"
-                style={{ padding: '3px 8px', fontSize: '0.66rem' }}
-                onClick={() => engineRef.current?.togglePerspective()}
-              >
-                <Eye size={11} /> {hud.perspective} (V)
-              </button>
-              <button
-                id="hud-btn-flashlight"
-                className="pill-btn"
-                style={{ padding: '3px 8px', fontSize: '0.66rem', borderColor: hud.flashlightOn ? '#38bdf8' : undefined }}
-                onClick={() => engineRef.current?.toggleFlashlight()}
-              >
-                <Flashlight size={11} className={hud.flashlightOn ? 'cyan' : 'muted'} /> {hud.flashlightOn ? 'ON' : 'OFF'} (F)
-              </button>
-              <button
-                id="hud-btn-exit"
-                className="pill-btn"
-                style={{ padding: '3px 8px', fontSize: '0.66rem' }}
-                onClick={() => {
-                  if (mode === 'training') engineRef.current?.extractFromTraining();
-                  else setScreen('lobby');
-                }}
-              >
-                <LogOut size={11} /> {mode === 'training' ? 'END' : 'LOBBY'}
-              </button>
-            </div>
+          {/* Top-Left: Slim single strip */}
+          <div className="hud-pill hud-slim-strip interactive">
+            <span className="hud-zone">{shortZone}</span>
+            <span className="hud-sep">|</span>
+            <span className="tabular">{mode === 'training' ? 'RNG' : formatClock(hud.matchTimeRemaining)}</span>
+            <span className="hud-sep">|</span>
+            <span className="tabular">K:{hud.kills}</span>
+            <span className="hud-sep">|</span>
+            <span className="tabular">B:{hud.backpack.length}/{hud.maxBackpackSlots}</span>
+            <span className="hud-sep">|</span>
+            <span
+              className="hud-status-dot"
+              style={{
+                background:
+                  hud.alertStatus === 'combat'
+                    ? '#ef4444'
+                    : hud.alertStatus === 'suspicious'
+                      ? '#f59e0b'
+                      : '#34d399',
+              }}
+              title={hud.alertStatus.toUpperCase()}
+            />
+            <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: '0.02em' }}>
+              {hud.alertStatus === 'combat' ? 'CMBT' : hud.alertStatus === 'suspicious' ? 'ALRT' : 'CLR'}
+            </span>
           </div>
 
-          {/* Minimap + Live Acoustic Ring */}
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
-            <div className="minimap-wrap" aria-label="Tactical minimap">
+          {/* Top-Center: Subtle heading / objective pill */}
+          <div className="hud-pill hud-compass">
+            {hud.extractLabel ? (
+              <span className="emerald tabular">{hud.extractLabel} {(8 - hud.extractProgress).toFixed(1)}s</span>
+            ) : hud.blastDoorAlarm ? (
+              <span className="crimson tabular">HOLDOUT {hud.blastDoorTimer}s</span>
+            ) : (
+              <span className="tabular">{headingDeg}° · {hud.terminalHacked ? 'GO TO EXIT' : mode === 'training' ? 'RANGE 01' : 'SECTOR 04'}</span>
+            )}
+          </div>
+
+          {/* Top-Right: Utility icons + Compact circular minimap */}
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }} className="interactive">
+              <div style={{ display: 'flex', gap: 4 }}>
+                <button
+                  id="hud-btn-perspective"
+                  className="hud-icon-btn"
+                  title="Toggle FPP / TPP"
+                  aria-label="Toggle FPP/TPP"
+                  onClick={() => engineRef.current?.togglePerspective()}
+                >
+                  <Eye size={13} />
+                  <span style={{ fontSize: 8 }}>{hud.perspective[0]}</span>
+                </button>
+                <button
+                  id="hud-btn-flashlight"
+                  className={`hud-icon-btn ${hud.flashlightOn ? 'active-cyan' : ''}`}
+                  title="Toggle Flashlight"
+                  aria-label="Toggle Flashlight"
+                  onClick={() => engineRef.current?.toggleFlashlight()}
+                >
+                  <Flashlight size={13} />
+                </button>
+              </div>
+              <div style={{ display: 'flex', gap: 4 }}>
+                <button
+                  id="hud-btn-settings"
+                  className="hud-icon-btn"
+                  title="Settings"
+                  aria-label="Settings"
+                  onClick={() => setActiveModal('settings')}
+                >
+                  <Settings size={13} />
+                </button>
+                <button
+                  id="hud-btn-exit"
+                  className="hud-icon-btn"
+                  title={mode === 'training' ? 'End Training' : 'Return to Lobby'}
+                  aria-label={mode === 'training' ? 'End Training' : 'Return to Lobby'}
+                  onClick={() => {
+                    if (mode === 'training') engineRef.current?.extractFromTraining();
+                    else setScreen('lobby');
+                  }}
+                >
+                  <LogOut size={13} />
+                </button>
+              </div>
+            </div>
+
+            <div className="minimap-wrap" style={{ width: mapSize, height: mapSize }} aria-label="Tactical minimap">
               <div
                 className={`acoustic-ring ${hud.noiseRadius >= 12 ? 'loud' : ''}`}
                 style={{ width: ringPx, height: ringPx }}
               />
-              {/* Player center marker */}
-              <div
-                style={{
-                  position: 'absolute',
-                  top: '50%',
-                  left: '50%',
-                  width: 8,
-                  height: 8,
-                  borderRadius: '50%',
-                  background: '#38bdf8',
-                  transform: 'translate(-50%, -50%)',
-                  zIndex: 4,
-                }}
-              />
+              <div className="minimap-player-dot" />
               {hud.blips.map((b) => {
                 const dx = (b.x - hud.playerX) * mapScale;
                 const dz = (b.z - hud.playerZ) * mapScale;
-                const dist = Math.hypot(dx, dz);
-                if (dist > 68) return null;
+                if (Math.hypot(dx, dz) > mapHalf - 5) return null;
                 const color =
                   b.type === 'enemy'
                     ? b.state === 'COMBAT'
@@ -204,14 +237,14 @@ export const MatchHUD: React.FC = () => {
                     key={b.id}
                     style={{
                       position: 'absolute',
-                      left: 74 + dx,
-                      top: 74 + dz,
-                      width: b.type.startsWith('extract') || b.type === 'terminal' ? 10 : 6,
-                      height: b.type.startsWith('extract') || b.type === 'terminal' ? 10 : 6,
+                      left: mapHalf + dx,
+                      top: mapHalf + dz,
+                      width: b.type.startsWith('extract') || b.type === 'terminal' ? 8 : 5,
+                      height: b.type.startsWith('extract') || b.type === 'terminal' ? 8 : 5,
                       borderRadius: b.type === 'loot' ? '1px' : '50%',
                       background: color,
                       transform: 'translate(-50%, -50%)',
-                      fontSize: '0.52rem',
+                      fontSize: '7px',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -223,121 +256,104 @@ export const MatchHUD: React.FC = () => {
                   </div>
                 );
               })}
-            </div>
-            <div className="panel-glass mono" style={{ padding: '3px 8px', fontSize: '0.66rem', display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Volume2 size={11} className={hud.noiseRadius >= 12 ? 'amber' : 'cyan'} />
-              <span>{hud.noiseRadius.toFixed(1)}m</span>
-              <span className="muted">({hud.surfaceType.toUpperCase()})</span>
+              <div className="minimap-noise-badge tabular">
+                <Volume2 size={8} />
+                {hud.noiseRadius.toFixed(1)}m
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Interactive Prompt */}
-        {hud.nearbyPrompt && (
-          <button
-            className="prompt-banner interactive"
-            onClick={() => engineRef.current?.interact()}
-          >
+        {/* Desktop interact prompt (touch uses context button) */}
+        {!isTouchMode && hud.nearbyPrompt && (
+          <button className="prompt-banner interactive" onClick={() => engineRef.current?.interact()}>
             {hud.nearbyPrompt}
           </button>
         )}
 
         {/* DBNO Overlay */}
         {hud.isDbno && (
-          <div className="prompt-banner interactive" style={{ borderColor: '#ef4444', color: '#fecaca', bottom: 185 }}>
-            DOWNED ({hud.dbnoTimer}s) —{' '}
-            <button className="btn-primary" onClick={() => engineRef.current?.useMedkit()}>
-              USE SELF-INJECTOR ({hud.selfInjectors})
+          <div className="prompt-banner interactive" style={{ borderColor: '#ef4444', color: '#fecaca', bottom: 86 }}>
+            DOWNED ({hud.dbnoTimer}s){' '}
+            <button className="btn-primary" style={{ padding: '3px 8px', fontSize: 10 }} onClick={() => engineRef.current?.useMedkit()}>
+              SELF-INJECT ({hud.selfInjectors})
             </button>
           </div>
         )}
 
-        {/* BOTTOM ROW: Vitals & Stance (Left) + Controls hint (Center) + Weapon & Skills (Right) */}
-        <div className="hud-bottom">
-          {/* Vitals */}
-          <div className="panel-glass interactive" style={{ padding: '10px 12px', width: 250 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem' }} className="mono">
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <Heart size={12} className="emerald" /> HP {hud.hp}/{hud.maxHp}
-              </span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <Shield size={12} className="cyan" /> {hud.armor}/{hud.maxArmor}
-              </span>
+        {/* BOTTOM ROW: Slim Centered Vitals + Borderless Weapon/Ammo Strip */}
+        <div className="hud-bottom-compact">
+          {/* Desktop only hint pill */}
+          {!isTouchMode ? (
+            <div className="hud-pill hud-kbm-hint">
+              WASD · Click Aim/Fire · RMB ADS · Q/E Peek · C/Z Stance · R Reload · G Throw · T Skill · Tab Bag
             </div>
-            <div className="bar-track" style={{ marginTop: 4 }}>
-              <div className="bar-fill" style={{ width: `${(hud.hp / hud.maxHp) * 100}%`, background: hud.hp < 35 ? '#ef4444' : '#34d399' }} />
+          ) : (
+            <div />
+          )}
+
+          {/* Slim Bottom-Center Vitals Bar */}
+          <div className="vitals-cluster interactive">
+            <button className="hud-icon-btn" onClick={() => setInventoryOpen(!inventoryOpen)} aria-label="Backpack">
+              <Backpack size={13} />
+            </button>
+            <div className="vitals-bars">
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9 }} className="tabular">
+                <span className="emerald" style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                  <Heart size={8} /> {hud.hp}
+                </span>
+                <span className="cyan" style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                  <Shield size={8} /> {hud.armor}
+                </span>
+              </div>
+              <div className="bar-track" style={{ height: 4 }}>
+                <div className="bar-fill" style={{ width: `${(hud.hp / hud.maxHp) * 100}%`, background: hud.hp < 35 ? '#ef4444' : '#34d399' }} />
+              </div>
+              <div className="bar-track" style={{ height: 3 }}>
+                <div className="bar-fill" style={{ width: `${(hud.armor / Math.max(1, hud.maxArmor)) * 100}%`, background: '#38bdf8' }} />
+              </div>
+              <div className="bar-track" style={{ height: 2 }}>
+                <div className="bar-fill" style={{ width: `${(hud.stamina / hud.maxStamina) * 100}%`, background: '#d49a2a' }} />
+              </div>
             </div>
-            <div className="bar-track" style={{ marginTop: 4, height: 5 }}>
-              <div className="bar-fill" style={{ width: `${(hud.armor / Math.max(1, hud.maxArmor)) * 100}%`, background: '#38bdf8' }} />
-            </div>
-            <div className="bar-track" style={{ marginTop: 4, height: 4 }}>
-              <div className="bar-fill" style={{ width: `${(hud.stamina / hud.maxStamina) * 100}%`, background: '#d49a2a' }} />
-            </div>
-            <div style={{ display: 'flex', gap: 5, marginTop: 8 }}>
-              <button className="seg-btn" style={{ padding: '3px 6px', fontSize: '0.64rem' }} onClick={() => engineRef.current?.setStance(hud.stance === 'crouch' ? 'stand' : 'crouch')}>
-                {hud.stance === 'crouch' ? '● CROUCH' : 'CROUCH (C)'}
-              </button>
-              <button className="seg-btn" style={{ padding: '3px 6px', fontSize: '0.64rem' }} onClick={() => engineRef.current?.setStance(hud.stance === 'prone' ? 'stand' : 'prone')}>
-                {hud.stance === 'prone' ? '● PRONE' : 'PRONE (Z)'}
-              </button>
-              <button className="seg-btn" style={{ padding: '3px 6px', fontSize: '0.64rem' }} onClick={() => setInventoryOpen(!inventoryOpen)}>
-                <Backpack size={11} /> BAG
-              </button>
-            </div>
+            <button className="hud-icon-btn" onClick={() => engineRef.current?.useMedkit()} aria-label="Medkit">
+              <span style={{ fontSize: 9, fontWeight: 700 }} className="emerald">+{hud.medkits}</span>
+            </button>
           </div>
 
-          {/* Center quick controls hint */}
-          <div className="panel-glass mono muted" style={{ padding: '4px 10px', fontSize: '0.64rem', display: 'flex', gap: 10 }}>
-            <span>WASD Move</span>
-            <span>Click/Drag Aim+Fire</span>
-            <span>RMB ADS</span>
-            <span>Q/E Peek</span>
-            <span>R Reload</span>
-            <span>G Throw</span>
-            <span>T Skill</span>
-            <span>Tab Bag</span>
-          </div>
-
-          {/* Weapon, Throwables & Skill */}
-          <div className="panel-glass interactive" style={{ padding: '10px 12px', minWidth: 250, textAlign: 'right' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-              <span className="mono muted" style={{ fontSize: '0.64rem' }}>
-                {suppressed ? 'SUPPRESSED' : 'UNSUPPRESSED'}
-              </span>
-              <span className="display amber" style={{ fontSize: '0.92rem', fontWeight: 700 }}>
-                {weaponDef.shortName}
-              </span>
+          {/* Borderless Bottom-Right Weapon & Ammo Strip */}
+          <div className="weapon-strip interactive">
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'flex-end', gap: 5 }}>
+              <span style={{ fontSize: 9, opacity: 0.7 }}>{suppressed ? 'SUP' : 'STD'}</span>
+              <span style={{ fontSize: 11, fontWeight: 700, color: '#f0b643' }}>{weaponDef.shortName}</span>
             </div>
-            <div className="display" style={{ fontSize: '1.65rem', fontWeight: 700, lineHeight: 1.1 }}>
+            <div className="tabular" style={{ fontSize: isTouchMode ? 15 : 18, fontWeight: 700, lineHeight: 1.05 }}>
               {hud.isReloading ? (
-                <span className="amber" style={{ fontSize: '1rem' }}>RELOADING...</span>
+                <span className="amber" style={{ fontSize: 11 }}>RELOAD</span>
               ) : (
                 <>
-                  <span>{hud.ammoInMag}</span>
-                  <span className="muted" style={{ fontSize: '1rem' }}> / {hud.reserveAmmo}</span>
+                  {hud.ammoInMag}
+                  <span style={{ fontSize: 11, opacity: 0.65 }}>/{hud.reserveAmmo}</span>
                 </>
               )}
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 5, marginTop: 6 }}>
-              <button className="pill-btn" style={{ padding: '3px 7px', fontSize: '0.64rem' }} onClick={() => engineRef.current?.switchWeapon(save.selectedPrimary)}>
-                1
-              </button>
-              <button className="pill-btn" style={{ padding: '3px 7px', fontSize: '0.64rem' }} onClick={() => engineRef.current?.switchWeapon(save.selectedSecondary)}>
-                2
-              </button>
-              <button className="pill-btn" style={{ padding: '3px 7px', fontSize: '0.64rem' }} onClick={() => engineRef.current?.throwActiveThrowable()}>
-                {THROWABLES[hud.activeThrowable].shortName} ({hud.throwableCounts[hud.activeThrowable]})
-              </button>
-              <button className="pill-btn" style={{ padding: '3px 7px', fontSize: '0.64rem' }} onClick={() => engineRef.current?.useMedkit()}>
-                MED ({hud.medkits})
-              </button>
-              <button
-                className="pill-btn"
-                style={{ padding: '3px 8px', fontSize: '0.64rem', borderColor: hud.skillCooldown === 0 ? activeChar.accentColor : undefined }}
-                onClick={() => engineRef.current?.activateSkill()}
-              >
-                <Zap size={11} /> {hud.skillCooldown > 0 ? `${hud.skillCooldown}s` : 'SKILL (T)'}
-              </button>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 3, marginTop: 2 }}>
+              <button className="weapon-chip" onClick={() => engineRef.current?.switchWeapon(save.selectedPrimary)}>1</button>
+              <button className="weapon-chip" onClick={() => engineRef.current?.switchWeapon(save.selectedSecondary)}>2</button>
+              {!isTouchMode && (
+                <>
+                  <button className="weapon-chip" onClick={() => engineRef.current?.throwActiveThrowable()}>
+                    {THROWABLES[hud.activeThrowable].shortName[0]}{hud.throwableCounts[hud.activeThrowable]}
+                  </button>
+                  <button
+                    className="weapon-chip"
+                    style={{ borderColor: hud.skillCooldown === 0 ? activeChar.accentColor : undefined }}
+                    onClick={() => engineRef.current?.activateSkill()}
+                  >
+                    <Zap size={9} />{hud.skillCooldown > 0 ? hud.skillCooldown : ''}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -354,40 +370,40 @@ export const MatchHUD: React.FC = () => {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: 16,
+            padding: 12,
           }}
         >
-          <div className="panel-glass" style={{ width: 'min(700px, 94vw)', padding: 18 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <h2 className="display amber" style={{ fontSize: '1.1rem' }}>
-                RAID INVENTORY — LOCK BOX SURVIVES KIA 100%
+          <div className="panel-glass" style={{ width: 'min(640px, 94vw)', maxHeight: '88dvh', overflowY: 'auto', padding: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <h2 className="display amber" style={{ fontSize: '0.95rem' }}>
+                RAID INVENTORY — LOCK BOX SAFE 100%
               </h2>
-              <button className="btn-secondary" onClick={() => setInventoryOpen(false)}>CLOSE (TAB)</button>
+              <button className="btn-secondary" onClick={() => setInventoryOpen(false)}>CLOSE</button>
             </div>
             <div className="grid-2">
               <div className="card">
-                <div className="display" style={{ fontSize: '0.85rem' }}>
-                  BACKPACK (AT-RISK) — {hud.backpack.length}/{hud.maxBackpackSlots}
+                <div className="display" style={{ fontSize: '0.78rem' }}>
+                  BACKPACK — {hud.backpack.length}/{hud.maxBackpackSlots}
                 </div>
-                {hud.backpack.length === 0 && <div className="muted" style={{ fontSize: '0.78rem' }}>Empty</div>}
+                {hud.backpack.length === 0 && <div className="muted" style={{ fontSize: '0.74rem' }}>Empty</div>}
                 {hud.backpack.map((it) => (
-                  <div key={it.uid} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.76rem' }}>
+                  <div key={it.uid} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.74rem' }}>
                     <span>{it.name} <span className="muted">({it.valueCredits} Cr)</span></span>
-                    <button className="btn-secondary" style={{ padding: '3px 7px', fontSize: '0.66rem' }} onClick={() => engineRef.current?.moveBackpackToLockBox(it.uid)}>
-                      → LOCK BOX
+                    <button className="btn-secondary" style={{ padding: '2px 6px', fontSize: '0.64rem' }} onClick={() => engineRef.current?.moveBackpackToLockBox(it.uid)}>
+                      → LOCK
                     </button>
                   </div>
                 ))}
               </div>
               <div className="card selected">
-                <div className="display amber" style={{ fontSize: '0.85rem' }}>
-                  LOCK BOX (SAFE) — {hud.lockBox.length}/{hud.maxLockBoxSlots}
+                <div className="display amber" style={{ fontSize: '0.78rem' }}>
+                  LOCK BOX — {hud.lockBox.length}/{hud.maxLockBoxSlots}
                 </div>
-                {hud.lockBox.length === 0 && <div className="muted" style={{ fontSize: '0.78rem' }}>Empty</div>}
+                {hud.lockBox.length === 0 && <div className="muted" style={{ fontSize: '0.74rem' }}>Empty</div>}
                 {hud.lockBox.map((it) => (
-                  <div key={it.uid} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.76rem' }}>
+                  <div key={it.uid} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.74rem' }}>
                     <span>{it.name}</span>
-                    <button className="btn-secondary" style={{ padding: '3px 7px', fontSize: '0.66rem' }} onClick={() => engineRef.current?.moveLockBoxToBackpack(it.uid)}>
+                    <button className="btn-secondary" style={{ padding: '2px 6px', fontSize: '0.64rem' }} onClick={() => engineRef.current?.moveLockBoxToBackpack(it.uid)}>
                       ← BAG
                     </button>
                   </div>

@@ -27,13 +27,18 @@
 }
 
 html, body, #root {
-  width: 100%;
-  height: 100%;
+  position: fixed;
+  inset: 0;
+  width: 100dvw;
+  height: 100dvh;
   overflow: hidden;
-  background: var(--bg-deep);
+  background: #05070b;
   color: var(--text-primary);
   font-family: var(--font-ui);
+  touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
+  overscroll-behavior: none;
 }
 
 button {
@@ -50,10 +55,14 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 
 .app-root {
-  position: relative;
-  width: 100%;
-  height: 100%;
+  position: fixed;
+  inset: 0;
+  width: 100dvw;
+  height: 100dvh;
   overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .canvas-layer {
@@ -774,4 +783,333 @@ dialog.tac-dialog::backdrop {
   .right-rail { width: 155px; }
   .nav-rail-btn { padding: 7px 9px; font-size: 0.72rem; }
   .start-btn { padding: 10px 22px; font-size: 1rem; }
+}
+
+/* ===== ULTRA-COMPACT TRANSLUCENT HUD & MULTI-TOUCH ===== */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.compact-hud {
+  padding:
+    max(6px, env(safe-area-inset-top))
+    max(10px, env(safe-area-inset-right))
+    max(6px, env(safe-area-inset-bottom))
+    max(10px, env(safe-area-inset-left));
+  letter-spacing: -0.01em;
+}
+
+.hud-pill {
+  background: rgba(8, 12, 18, 0.38);
+  backdrop-filter: blur(3px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 10px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: rgba(241, 245, 249, 0.94);
+  white-space: nowrap;
+}
+
+.hud-slim-strip {
+  height: 22px;
+}
+
+.hud-zone {
+  font-weight: 700;
+  color: var(--accent-amber-bright);
+}
+
+.hud-sep {
+  opacity: 0.35;
+}
+
+.hud-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.hud-compass {
+  height: 20px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  opacity: 0.9;
+}
+
+.hud-icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(8, 12, 18, 0.38);
+  backdrop-filter: blur(3px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(241, 245, 249, 0.92);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 0;
+}
+
+.hud-icon-btn.active-cyan {
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #7dd3fc;
+}
+
+.minimap-player-dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #38bdf8;
+  transform: translate(-50%, -50%);
+  z-index: 4;
+}
+
+.minimap-noise-badge {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(5, 8, 12, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  padding: 1px 5px;
+  font-size: 8px;
+  line-height: 1.2;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: #e2e8f0;
+  z-index: 5;
+}
+
+.hud-bottom-compact {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.hud-kbm-hint {
+  justify-self: start;
+  font-size: 9px;
+  opacity: 0.75;
+}
+
+.vitals-cluster {
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(8, 12, 18, 0.34);
+  backdrop-filter: blur(2px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  padding: 3px 6px;
+}
+
+.vitals-bars {
+  width: 118px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.weapon-strip {
+  justify-self: end;
+  text-align: right;
+  padding: 0 2px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+
+.weapon-chip {
+  min-width: 18px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(8, 12, 18, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 9px;
+  font-weight: 700;
+  color: #e2e8f0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+/* Multi-touch control layer */
+.touch-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  touch-action: none;
+}
+
+.touch-zone-left {
+  position: absolute;
+  left: 0;
+  top: 16%;
+  width: 44%;
+  height: 84%;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.touch-zone-right {
+  position: absolute;
+  right: 0;
+  top: 16%;
+  width: 56%;
+  height: 84%;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.joystick-base {
+  position: fixed;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  border: 1.5px solid rgba(255, 255, 255, 0.25);
+  background: rgba(10, 16, 22, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.joystick-knob {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(212, 154, 42, 0.65);
+  border: 1.5px solid rgba(255, 255, 255, 0.5);
+}
+
+.joystick-sprint-lock {
+  position: absolute;
+  top: -22px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #f0b643;
+  background: rgba(8, 12, 18, 0.72);
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(240, 182, 67, 0.5);
+}
+
+.touch-btn {
+  position: fixed;
+  border-radius: 50%;
+  background: rgba(10, 16, 22, 0.36);
+  backdrop-filter: blur(2px);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.touch-btn:active,
+.touch-btn.active {
+  background: rgba(212, 154, 42, 0.48);
+  border-color: rgba(240, 182, 67, 0.9);
+}
+
+.touch-btn.ready {
+  border-color: rgba(56, 189, 248, 0.8);
+  color: #7dd3fc;
+}
+
+.touch-btn-fire {
+  background: rgba(239, 68, 68, 0.28);
+  border: 1.5px solid rgba(248, 113, 113, 0.75);
+}
+
+.touch-btn-fire:active {
+  background: rgba(239, 68, 68, 0.58);
+}
+
+/* Fullscreen chip & Rotate overlay */
+.fullscreen-chip {
+  position: fixed;
+  top: max(6px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 999px;
+  background: rgba(212, 154, 42, 0.92);
+  color: #140f04;
+  border: 1px solid #fbd37d;
+}
+
+.rotate-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(5, 7, 11, 0.97);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+}
+
+/* Landscape phone optimization (height <= 480px) */
+@media (max-height: 480px) and (orientation: landscape) {
+  .lobby-hud {
+    padding: 6px max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left));
+    gap: 4px;
+  }
+  .squad-bar { padding: 5px 8px !important; gap: 3px; }
+  .brand-title { font-size: 0.95rem; letter-spacing: 0.08em; }
+  .brand-sub { font-size: 0.52rem; padding: 1px 4px; }
+  .squad-slot { padding: 2px 6px; font-size: 0.62rem; }
+  .squad-actions .pill-btn { padding: 3px 7px; font-size: 0.62rem; }
+  .profile-bar { padding: 4px 8px; gap: 6px; }
+  .currency-chip { padding: 2px 6px; font-size: 0.68rem; }
+  .mail-btn { width: 28px; height: 28px; }
+  .lobby-mid { padding: 2px 0; min-height: 0; }
+  .left-rail { width: 168px; padding: 6px 8px; gap: 3px; }
+  .rail-heading { font-size: 0.6rem; margin-top: 2px !important; }
+  .mode-btn { padding: 4px 6px; }
+  .mode-btn-title { font-size: 0.7rem; }
+  .mode-btn-sub { display: none; }
+  .seg-btn { padding: 3px 5px; font-size: 0.62rem; }
+  .right-rail { width: 146px; gap: 3px; }
+  .nav-rail-btn { padding: 4px 8px; font-size: 0.65rem; }
+  .start-btn { padding: 7px 16px; font-size: 0.86rem; }
+  .emote-bar .pill-btn { padding: 3px 7px; font-size: 0.62rem; }
+  .lobby-bottom .pill-btn { padding: 4px 8px; font-size: 0.64rem; }
+  .quick-chat-strip { display: none; }
+  .hud-kbm-hint { display: none; }
+  .hud-compass { display: none; }
+  .vitals-bars { width: 96px; }
 }

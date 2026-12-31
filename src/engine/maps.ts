@@ -196,12 +196,12 @@ export function buildMap(scene: THREE.Scene, mode: GameMode): MapBuildResult {
   }
 
   // ===== SECTOR 04 TEST BLOCK (~140m x 140m) =====
-  scene.background = new THREE.Color('#090d11');
-  scene.fog = new THREE.FogExp2('#090d11', 0.0145);
+  scene.background = new THREE.Color('#131b24');
+  scene.fog = new THREE.FogExp2('#131b24', 0.0095);
 
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(144, 144),
-    new THREE.MeshLambertMaterial({ color: '#1b2024' })
+    new THREE.MeshLambertMaterial({ color: '#272f36' })
   );
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
@@ -253,10 +253,10 @@ export function buildMap(scene: THREE.Scene, mode: GameMode): MapBuildResult {
   addBox(scene, colliders, -48, 2.2, 53.5, 6.5, 4.4, 0.8, '#2c3e50');
   addEmergencyLight(scene, -48, 4.5, 51, '#38bdf8', 7, 22);
 
-  // Street lamps
-  addEmergencyLight(scene, 0, 5.8, 52, '#a3c9e2', 8, 30);
-  addEmergencyLight(scene, 18, 5.8, 32, '#f59e0b', 6, 24);
-  addEmergencyLight(scene, -24, 5.8, 24, '#cbd5e1', 5, 22);
+  // Street lamps (clear moonlight silhouettes in Zone A even with flashlight OFF)
+  addEmergencyLight(scene, 0, 6.2, 52, '#cfe6ff', 14, 42);
+  addEmergencyLight(scene, 18, 5.8, 32, '#f59e0b', 10, 32);
+  addEmergencyLight(scene, -24, 5.8, 24, '#cbd5e1', 9, 30);
 
   // --- ZONE B: Metro Concourse & Dark Service Tunnel ---
   // Separating walls with 3 wide doorway openings
@@ -268,6 +268,12 @@ export function buildMap(scene: THREE.Scene, mode: GameMode): MapBuildResult {
   [-36, -18, 0, 18, 36].forEach((px) => {
     addBox(scene, colliders, px, 2.6, 2, 2.6, 5.2, 2.6, '#2e343a');
   });
+
+  // Subtle emissive floor guide strips in dark Metro Concourse for orientation
+  [-18, 18].forEach((gx) => {
+    addBox(scene, colliders, gx, 0.03, 10, 0.16, 0.02, 14, '#d97706', false, '#f59e0b', 0.65);
+  });
+  addBox(scene, colliders, 0, 0.03, -6, 30, 0.02, 0.14, '#991b1b', false, '#ef4444', 0.45);
 
   // Tunnel alcove walls for Tunnel Lurkers
   addBox(scene, colliders, -28, 2.2, -6, 1.4, 4.4, 12, '#1f2429');

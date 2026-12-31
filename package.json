@@ -9,6 +9,11 @@
     "preview": "vite preview --host 0.0.0.0 --port 4173"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/screen-orientation": "^9.0.3",
+    "@capacitor/status-bar": "^9.0.4",
     "dexie": "^4.0.11",
     "lucide-react": "^0.469.0",
     "react": "^19.0.0",
@@ -17,6 +22,7 @@
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.7.2",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@types/three": "^0.172.0",

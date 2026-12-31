@@ -10,8 +10,9 @@ import {
   getRecoveryChance,
 } from '../data/catalog';
 import { exportSaveCode, importSaveCode } from '../db/persistence';
+import { gyro, GyroSample } from '../engine/gyroscope';
 import { useGameStore } from '../store/gameStore';
-import { ThrowableId } from '../types/game';
+import { GyroMode, InputMode, ThrowableId } from '../types/game';
 
 export const LobbyModals: React.FC = () => {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -25,6 +26,12 @@ export const LobbyModals: React.FC = () => {
   const store = useGameStore();
   const [joinPin, setJoinPin] = useState('');
   const [saveCodeText, setSaveCodeText] = useState('');
+  const [gyroSample, setGyroSample] = useState<GyroSample>(() => gyro.getLatest());
+
+  useEffect(() => {
+    if (activeModal !== 'settings') return;
+    return gyro.subscribe((s) => setGyroSample(s));
+  }, [activeModal]);
 
   const isDialogModal = activeModal !== null && activeModal !== 'hud_editor';
 
@@ -373,8 +380,8 @@ export const LobbyModals: React.FC = () => {
         {activeModal === 'settings' && (
           <div className="grid-2">
             <div className="card">
-              <div className="display amber">GRAPHICS &amp; CONTROLS</div>
-              <label style={{ fontSize: '0.78rem', display: 'flex', justifyContent: 'space-between' }}>
+              <div className="display amber">GRAPHICS, INPUT &amp; HUD</div>
+              <label style={{ fontSize: '0.76rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 Graphics Quality
                 <select
                   value={save.settings.graphics}
@@ -386,7 +393,54 @@ export const LobbyModals: React.FC = () => {
                   <option value="high">High</option>
                 </select>
               </label>
-              <label style={{ fontSize: '0.78rem', display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <label style={{ fontSize: '0.76rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                Input Mode
+                <select
+                  id="setting-input-mode"
+                  value={save.settings.inputMode || 'auto'}
+                  onChange={(e) => store.updateSettings({ inputMode: e.target.value as InputMode })}
+                  style={{ background: '#0b1014', color: '#f1f5f9', border: '1px solid var(--border-subtle)', padding: '2px 6px' }}
+                >
+                  <option value="auto">Auto Detect</option>
+                  <option value="touch">Touch (Mobile)</option>
+                  <option value="kbm">Keyboard + Mouse</option>
+                </select>
+              </label>
+              <label style={{ fontSize: '0.74rem', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                Global HUD Opacity ({Math.round((save.settings.globalHudOpacity ?? 0.65) * 100)}%)
+                <input
+                  id="setting-hud-opacity"
+                  type="range"
+                  min={0.2}
+                  max={1.0}
+                  step={0.05}
+                  value={save.settings.globalHudOpacity ?? 0.65}
+                  onChange={(e) => store.updateSettings({ globalHudOpacity: Number(e.target.value) })}
+                />
+              </label>
+              <label style={{ fontSize: '0.74rem', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                Camera Sensitivity ({save.settings.sensitivity.toFixed(1)}x)
+                <input
+                  type="range"
+                  min={0.4}
+                  max={2.4}
+                  step={0.1}
+                  value={save.settings.sensitivity}
+                  onChange={(e) => store.updateSettings({ sensitivity: Number(e.target.value) })}
+                />
+              </label>
+              <label style={{ fontSize: '0.74rem', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                ADS Sensitivity ({save.settings.adsSensitivity.toFixed(2)}x)
+                <input
+                  type="range"
+                  min={0.2}
+                  max={1.8}
+                  step={0.05}
+                  value={save.settings.adsSensitivity}
+                  onChange={(e) => store.updateSettings({ adsSensitivity: Number(e.target.value) })}
+                />
+              </label>
+              <label style={{ fontSize: '0.74rem', display: 'flex', flexDirection: 'column', gap: 2 }}>
                 Master Volume ({Math.round(save.settings.masterVolume * 100)}%)
                 <input
                   type="range"
@@ -397,20 +451,108 @@ export const LobbyModals: React.FC = () => {
                   onChange={(e) => store.updateSettings({ masterVolume: Number(e.target.value) })}
                 />
               </label>
-              <label style={{ fontSize: '0.78rem', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                Look Sensitivity ({save.settings.sensitivity.toFixed(1)}x)
-                <input
-                  type="range"
-                  min={0.4}
-                  max={2.4}
-                  step={0.1}
-                  value={save.settings.sensitivity}
-                  onChange={(e) => store.updateSettings({ sensitivity: Number(e.target.value) })}
-                />
-              </label>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  className={`seg-btn ${save.settings.showLeftFire ? 'active' : ''}`}
+                  onClick={() => store.updateSettings({ showLeftFire: !save.settings.showLeftFire })}
+                >
+                  Left Fire: {save.settings.showLeftFire ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  className={`seg-btn ${save.settings.adsHoldMode ? 'active' : ''}`}
+                  onClick={() => store.updateSettings({ adsHoldMode: !save.settings.adsHoldMode })}
+                >
+                  ADS: {save.settings.adsHoldMode ? 'HOLD' : 'TAP'}
+                </button>
+                <button
+                  className={`seg-btn ${save.settings.peekHoldMode ? 'active' : ''}`}
+                  onClick={() => store.updateSettings({ peekHoldMode: !save.settings.peekHoldMode })}
+                >
+                  Peek: {save.settings.peekHoldMode ? 'HOLD' : 'TAP'}
+                </button>
+              </div>
               <button className="btn-secondary" onClick={() => setActiveModal('hud_editor')}>
                 OPEN CUSTOM TOUCH LAYOUT EDITOR
               </button>
+            </div>
+
+            <div className="card">
+              <div className="display cyan">GYROSCOPE AIMING</div>
+              <div className="seg-row" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
+                {(['off', 'ads', 'always'] as GyroMode[]).map((gm) => (
+                  <button
+                    key={gm}
+                    id={`gyro-mode-${gm}`}
+                    className={`seg-btn ${(save.settings.gyroMode || 'off') === gm ? 'active' : ''}`}
+                    onClick={() => store.updateSettings({ gyroMode: gm, gyroEnabled: gm !== 'off' })}
+                  >
+                    {gm === 'off' ? 'OFF' : gm === 'ads' ? 'ADS ONLY' : 'ALWAYS ON'}
+                  </button>
+                ))}
+              </div>
+              <label style={{ fontSize: '0.74rem', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                Gyro Hip-Fire ({(save.settings.gyroHipSensitivity ?? 1.0).toFixed(1)}x)
+                <input
+                  type="range"
+                  min={0.2}
+                  max={3.0}
+                  step={0.1}
+                  value={save.settings.gyroHipSensitivity ?? 1.0}
+                  onChange={(e) => store.updateSettings({ gyroHipSensitivity: Number(e.target.value) })}
+                />
+              </label>
+              <label style={{ fontSize: '0.74rem', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                Gyro ADS ({(save.settings.gyroAdsSensitivity ?? 0.75).toFixed(1)}x)
+                <input
+                  type="range"
+                  min={0.2}
+                  max={3.0}
+                  step={0.1}
+                  value={save.settings.gyroAdsSensitivity ?? 0.75}
+                  onChange={(e) => store.updateSettings({ gyroAdsSensitivity: Number(e.target.value) })}
+                />
+              </label>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  className={`seg-btn ${save.settings.gyroInvertX ? 'active-amber' : ''}`}
+                  style={{ flex: 1 }}
+                  onClick={() => store.updateSettings({ gyroInvertX: !save.settings.gyroInvertX })}
+                >
+                  Invert X: {save.settings.gyroInvertX ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  className={`seg-btn ${save.settings.gyroInvertY ? 'active-amber' : ''}`}
+                  style={{ flex: 1 }}
+                  onClick={() => store.updateSettings({ gyroInvertY: !save.settings.gyroInvertY })}
+                >
+                  Invert Y: {save.settings.gyroInvertY ? 'ON' : 'OFF'}
+                </button>
+              </div>
+              <div className="mono" style={{ fontSize: '0.66rem', background: '#0b1014', padding: '6px 8px', borderRadius: 4, border: '1px solid var(--border-subtle)' }}>
+                <div>SRC: {gyroSample.source.toUpperCase()} · ANGLE: {gyroSample.orientationAngle}°</div>
+                <div>α:{gyroSample.rawAlpha.toFixed(1)} β:{gyroSample.rawBeta.toFixed(1)} γ:{gyroSample.rawGamma.toFixed(1)}</div>
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  className="btn-secondary"
+                  style={{ flex: 1 }}
+                  onClick={async () => {
+                    const res = await gyro.requestPermission();
+                    store.showToast(res === 'granted' ? 'Gyroscope enabled!' : res === 'unsupported' ? 'Gyro not supported on this device' : 'Gyro permission denied');
+                  }}
+                >
+                  ENABLE / PERMISSION
+                </button>
+                <button
+                  className="btn-secondary"
+                  onClick={() => {
+                    gyro.calibrate();
+                    store.showToast('Gyro calibrated');
+                  }}
+                >
+                  CALIBRATE
+                </button>
+              </div>
             </div>
 
             <div className="card">

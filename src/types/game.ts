@@ -150,6 +150,9 @@ export interface HudButtonConfig {
 
 export type HudPreset = '2finger' | '3finger' | '4finger';
 
+export type InputMode = 'auto' | 'touch' | 'kbm';
+export type GyroMode = 'off' | 'ads' | 'always';
+
 export interface GameSettings {
   graphics: 'low' | 'medium' | 'high';
   fpsCap: 30 | 60;
@@ -157,7 +160,17 @@ export interface GameSettings {
   sensitivity: number;
   adsSensitivity: number;
   gyroEnabled: boolean;
+  gyroMode: GyroMode;
+  gyroHipSensitivity: number;
+  gyroAdsSensitivity: number;
+  gyroInvertX: boolean;
+  gyroInvertY: boolean;
   showTouchControls: boolean;
+  inputMode: InputMode;
+  globalHudOpacity: number; // 0.2..1.0
+  showLeftFire: boolean;
+  adsHoldMode: boolean;
+  peekHoldMode: boolean;
 }
 
 export interface PlayerSaveData {

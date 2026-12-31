@@ -46,12 +46,19 @@ export async function loadSave(): Promise<PlayerSaveData> {
   try {
     const row = await db.saves.get(SAVE_KEY);
     if (row?.data) {
+      const base = createInitialSave();
+      const loadedLayout = row.data.hudLayout;
+      const hasNewButtons =
+        Array.isArray(loadedLayout) &&
+        loadedLayout.some((b) => b.id === 'throwable') &&
+        loadedLayout.some((b) => b.id === 'jump');
       return {
-        ...createInitialSave(),
+        ...base,
         ...row.data,
-        workshop: { ...createInitialSave().workshop, ...(row.data.workshop || {}) },
-        settings: { ...createInitialSave().settings, ...(row.data.settings || {}) },
-        throwables: { ...createInitialSave().throwables, ...(row.data.throwables || {}) },
+        hudLayout: hasNewButtons ? loadedLayout : base.hudLayout,
+        workshop: { ...base.workshop, ...(row.data.workshop || {}) },
+        settings: { ...base.settings, ...(row.data.settings || {}) },
+        throwables: { ...base.throwables, ...(row.data.throwables || {}) },
       };
     }
   } catch {
